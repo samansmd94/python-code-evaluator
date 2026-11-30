@@ -240,6 +240,10 @@ For screenshot capture details and portfolio descriptions, see [Portfolio presen
 
 See [CHANGELOG.md](CHANGELOG.md) for the feature summary and [Development](docs/DEVELOPMENT.md) for contributor commands. Accessibility notes are in [frontend/ACCESSIBILITY.md](frontend/ACCESSIBILITY.md).
 
+## Documentation
+
+- [Professional Project Case Study](docs/CASE_STUDY.md) — Project objectives, architecture, technical challenges, development approach, and results.
+
 ## License
 
 Python Code Evaluator's own code and documentation are licensed under the [MIT License](LICENSE). Third-party dependencies remain under their respective licenses; retain their notices when redistributing those packages or a bundled application build.
