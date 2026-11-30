@@ -84,6 +84,8 @@ def test_runner_parses_worker_results_and_cleans_up(monkeypatch):
     command, payload = command_seen[0]
     assert payload["function_name"] == "add"
     assert payload["test_cases"] == [{"case_number": 1, "input_data": [2, 3]}]
+    assert "expected_output" not in payload
+    assert "expected_values" not in payload
     assert "--network" in command
     assert len(removed) == 1
     assert removed[0].startswith("pce-run-")
@@ -201,3 +203,26 @@ def test_oversized_source_is_rejected_before_docker(monkeypatch):
     )
     with pytest.raises(ValueError, match="Source code"):
         runner.execute("x" * (32 * 1024 + 1), "add", _cases())
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        b"not-json",
+        b'{"results":[]}',
+        b'{"results":[{"case_number":1,"status":"unknown","actual":5,"duration_ms":1}]}',
+        b'{"results":[{"case_number":1,"status":"returned","actual":5,"duration_ms":1,"extra":true}]}',
+    ],
+)
+def test_runner_rejects_malformed_missing_or_unexpected_worker_results(monkeypatch, stdout):
+    runner = DockerRunner()
+    monkeypatch.setattr(runner, "_check_docker", lambda: None)
+    monkeypatch.setattr(
+        runner,
+        "_run_bounded",
+        lambda *_args: (0, stdout, b""),
+    )
+    monkeypatch.setattr(runner, "_remove_container", lambda _name: None)
+
+    with pytest.raises(runner_module.ContainerFailureError):
+        runner.execute("def add(a, b): return a + b", "add", _cases())

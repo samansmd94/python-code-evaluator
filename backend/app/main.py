@@ -17,7 +17,9 @@ from .database import (
 from .execution.docker_runner import DockerRunner
 from .request_limits import SubmissionBodyLimitMiddleware
 from .seed import seed_initial_data
+from .services.analytics_service import DashboardAnalyticsService
 from .services.evaluation_service import ExecutionRunner, EvaluationService
+from .services.evaluation_recovery_service import EvaluationRecoveryService
 
 
 def create_app(
@@ -35,6 +37,8 @@ def create_app(
         if seed_data:
             with session_factory() as session:
                 seed_initial_data(session)
+        with session_factory() as session:
+            app.state.evaluation_recovery_service.recover(session)
         yield
         engine.dispose()
 
@@ -50,6 +54,8 @@ def create_app(
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.evaluation_service = EvaluationService(execution_runner or DockerRunner())
+    app.state.dashboard_analytics_service = DashboardAnalyticsService()
+    app.state.evaluation_recovery_service = EvaluationRecoveryService()
     cors_origins = [
         origin.strip()
         for origin in os.environ.get("CORS_ORIGINS", "").split(",")

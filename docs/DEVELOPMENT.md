@@ -1,0 +1,123 @@
+# Development guide
+
+These commands and notes are checked against the completed v3.0.0 implementation. The release has not been published. The repository does not pin a host Python or Node version; Python 3.14.7 and Node.js 24.22.3 are the user-reported verified baseline for the project.
+
+## Setup
+
+From a fresh clone:
+
+```bash
+git clone https://github.com/samansmd94/python-code-evaluator.git
+cd python-code-evaluator
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+alembic -c backend/alembic.ini upgrade head
+```
+
+The legacy evaluator package itself uses only the Python standard library at runtime. Root `requirements.txt` contains backend and test dependencies (FastAPI, Uvicorn, SQLAlchemy, Alembic, HTTPX, and pytest).
+
+## Database and environment
+
+- The default SQLite database path is `backend/data/evaluator.sqlite3`.
+- `DATABASE_URL` overrides the URL used by both Alembic and the app. Set it in the shell before running migration commands and the backend.
+- `CORS_ORIGINS` is a comma-separated list of exact origins. CORS middleware is only enabled when one or more origins are provided. Keep it unset for the default local Vite proxy.
+- `frontend/.env.example` documents `VITE_API_BASE_URL`. The blank default uses the Vite `/api` proxy in development and supports a same-origin deployment proxy. For another origin, use a local `.env.local` and configure matching backend CORS.
+- At app startup, catalog seeding synchronizes three managed web exercises and their official JSON test cases. This seeding is idempotent.
+
+## Run locally
+
+Build the fixed Docker image once from the repository root with Docker running:
+
+```bash
+docker build -f backend/execution_image/Dockerfile \
+  -t python-code-evaluator-execution:3.14.7-v2 backend/execution_image
+```
+
+Start the backend from the root (after migration):
+
+```bash
+uvicorn backend.app.main:app --reload
+```
+
+In a second terminal:
+
+```bash
+cd frontend
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+The Vite config proxies `/api` and `/health` to `http://127.0.0.1:8000`. The app is served at `http://localhost:5173`; FastAPI's OpenAPI UI is at `http://127.0.0.1:8000/docs`.
+
+### Frontend commands
+
+Run from `frontend/`:
+
+```bash
+pnpm test
+pnpm build
+pnpm preview
+```
+
+`pnpm build` runs `tsc -b` before Vite's production build. `pnpm test` runs Vitest. Use the repository's pnpm lockfile with `pnpm install --frozen-lockfile`; no `packageManager` or `engines` field currently pins the local tool version.
+
+## Tests
+
+From the project root:
+
+```bash
+python -m pytest -q
+```
+
+This discovers both root `tests/` and `backend/tests/`. Regular unit and API tests mock Docker interactions. The real-container tests are opt-in:
+
+```bash
+RUN_DOCKER_INTEGRATION=1 python -m pytest -q backend/tests/test_docker_integration.py
+```
+
+They require a running Docker daemon and the fixed image built with the exact tag above. If the opt-in variable is absent, pytest marks those tests skipped; do not interpret a skipped integration run as Docker verification.
+
+Run the legacy CLI smoke example from the project root:
+
+```bash
+python -m evaluator run --function greet --tests test_cases/greeting.json
+```
+
+Its demo cases are under `test_cases/`. The web application seeds official suites from `backend/test_cases/official/`; these are intentionally separate data sets.
+
+## Schema changes
+
+Alembic config is `backend/alembic.ini`, and current migrations are under `backend/migrations/versions/`. Apply changes with:
+
+```bash
+alembic -c backend/alembic.ini upgrade head
+```
+
+This command changes the selected database. Use a temporary SQLite URL for migration experiments; back up local data before an intentional upgrade or downgrade. Migration 0005 preserves existing reports on upgrade. Its downgrade maps `running` and `interrupted` to `internal_error`, because the prior schema cannot represent those states; that lifecycle distinction is lost on downgrade.
+
+## API and catalog changes
+
+Routes and response models are in `backend/app/api.py` and `backend/app/schemas.py`. Add exercise metadata and an official suite through the source-controlled catalog and JSON files under `backend/test_cases/official/`, then add or update tests in `backend/tests/`. Startup seeding is the synchronization path. The public API has read routes for official test definitions but no catalog write route.
+
+Do not put evaluation logic in route handlers or pass client-selected function names, cases, image names, or Docker options to the runner. Keep source execution inside the fixed Docker path.
+
+## Execution image maintenance
+
+The backend expects `python-code-evaluator-execution:3.14.7-v2`, declared in `backend/app/execution/limits.py`. The image is built from `backend/execution_image/Dockerfile`; its worker implementation lives in `backend/execution_image/worker.py`. If the image implementation or tag changes, update the runner configuration and build instructions together, then run normal mocked tests and the optional Docker integration tests. Do not relax resource restrictions to make a test pass.
+
+## Troubleshooting
+
+- **Docker unavailable / API returns 503:** start Docker and confirm the fixed image exists locally under the exact configured tag. The app does not fall back to in-process execution.
+- **Vite cannot reach API:** start Uvicorn on port 8000. For a non-default backend origin, configure `VITE_API_BASE_URL` and matching `CORS_ORIGINS`.
+- **Migration uses an unexpected database:** check `DATABASE_URL` in the current shell before invoking Alembic or Uvicorn. The default file is `backend/data/evaluator.sqlite3`.
+- **Lockfile install fails:** use pnpm with the checked-in `frontend/pnpm-lock.yaml`; install dependencies with `pnpm install --frozen-lockfile`.
+- **Frontend native package issue on macOS:** verify that Node and installed platform packages match the machine architecture, then use the machine's normal package installation workflow. The repository does not include a machine-specific runtime workaround.
+- **Starlette/httpx deprecation notice:** a non-blocking warning was present in the reported baseline. Recheck dependency compatibility when updating the Python requirements.
+
+## Accessibility and release notes
+
+Read [the accessibility notes](../frontend/ACCESSIBILITY.md). They document selected contrast pairs and source-level checks, not full WCAG conformance. Monaco keyboard behavior and assistive-technology support still need manual browser and screen-reader review.
+
+The repository has no CI workflow in the current tree. Test counts in the README describe the supplied verification baseline and are not an automated CI status.

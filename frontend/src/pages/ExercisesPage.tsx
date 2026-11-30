@@ -12,20 +12,24 @@ export function ExercisesPage() {
   const [suites, setSuites] = useState<TestSuite[]>([]);
   const [filter, setFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [suiteError, setSuiteError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    Promise.all([getExercises(), getTestSuites()])
-      .then(([exerciseData, suiteData]) => {
+    Promise.allSettled([getExercises(), getTestSuites()])
+      .then(([exerciseResult, suiteResult]) => {
         if (!active) return;
-        setExercises(exerciseData);
-        setSuites(suiteData);
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
-        setError(
-          cause instanceof ApiError ? cause.message : "Exercises could not be loaded.",
-        );
+        if (exerciseResult.status === "fulfilled") {
+          setExercises(exerciseResult.value);
+        } else {
+          const cause = exerciseResult.reason as unknown;
+          setError(cause instanceof ApiError ? cause.message : "Exercises could not be loaded.");
+        }
+        if (suiteResult.status === "fulfilled") {
+          setSuites(suiteResult.value);
+        } else {
+          setSuiteError("Test-suite counts are unavailable because the suite catalog could not be loaded.");
+        }
       });
     return () => {
       active = false;
@@ -66,7 +70,6 @@ export function ExercisesPage() {
           placeholder="Search by title, function, or difficulty"
           aria-label="Search exercises"
         />
-        <kbd>⌘ K</kbd>
       </label>
 
       {error ? (
@@ -97,6 +100,8 @@ export function ExercisesPage() {
           }
         />
       ) : (
+        <>
+        {suiteError ? <p className="inline-warning" role="status">{suiteError}</p> : null}
         <section className="exercise-grid" aria-label="Available exercises">
           {filtered.map((exercise) => {
             const exerciseSuites = suites.filter(
@@ -121,11 +126,11 @@ export function ExercisesPage() {
                   <code>{exercise.function_signature}</code>
                 </div>
                 <div className="exercise-card-footer">
-                  <span>
+                  <span>{suiteError ? "Suite counts unavailable" : <>
                     {exerciseSuites.length} {exerciseSuites.length === 1 ? "suite" : "suites"}
                     <i />
                     {caseCount} {caseCount === 1 ? "test case" : "test cases"}
-                  </span>
+                  </>}</span>
                   <Link
                     to={`/exercises/${encodeURIComponent(exercise.slug)}`}
                     className="icon-link"
@@ -138,6 +143,7 @@ export function ExercisesPage() {
             );
           })}
         </section>
+        </>
       )}
     </>
   );

@@ -121,6 +121,7 @@ class Submission(Base):
         CheckConstraint("length(source_code) <= 32768", name="ck_submissions_source_size"),
         Index("ix_submissions_exercise_id", "exercise_id"),
         Index("ix_submissions_test_suite_id", "test_suite_id"),
+        Index("ix_submissions_created_at", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -150,8 +151,22 @@ class EvaluationRun(Base):
     __table_args__ = (
         CheckConstraint(
             "status IN ('completed', 'invalid_submission', 'timed_out', "
-            "'infrastructure_error', 'internal_error')",
+            "'output_limit', 'infrastructure_error', 'internal_error', "
+            "'running', 'interrupted')",
             name="ck_evaluation_runs_status",
+        ),
+        CheckConstraint(
+            "(status = 'running' AND execution_owner IS NOT NULL "
+            "AND lease_expires_at IS NOT NULL) OR "
+            "(status != 'running' AND execution_owner IS NULL "
+            "AND lease_expires_at IS NULL)",
+            name="ck_evaluation_runs_lease_state",
+        ),
+        CheckConstraint(
+            "status NOT IN ('running', 'interrupted') OR "
+            "(total_tests = 0 AND passed_tests = 0 AND failed_tests = 0 "
+            "AND error_tests = 0 AND success_rate IS NULL)",
+            name="ck_evaluation_runs_no_outcomes_for_lifecycle_states",
         ),
         CheckConstraint("total_tests >= 0", name="ck_evaluation_runs_total_tests"),
         CheckConstraint("passed_tests >= 0", name="ck_evaluation_runs_passed_tests"),
@@ -163,6 +178,11 @@ class EvaluationRun(Base):
             name="ck_evaluation_runs_success_rate",
         ),
         Index("ix_evaluation_runs_created_at", "created_at"),
+        Index(
+            "ix_evaluation_runs_status_lease_expires_at",
+            "status",
+            "lease_expires_at",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -174,9 +194,13 @@ class EvaluationRun(Base):
     passed_tests: Mapped[int] = mapped_column(Integer, nullable=False)
     failed_tests: Mapped[int] = mapped_column(Integer, nullable=False)
     error_tests: Mapped[int] = mapped_column(Integer, nullable=False)
-    success_rate: Mapped[float] = mapped_column(nullable=False)
+    success_rate: Mapped[float | None] = mapped_column(nullable=True)
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     failure_message: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    execution_owner: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )

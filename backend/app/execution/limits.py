@@ -1,6 +1,6 @@
 """Fixed, server-owned limits for isolated executions."""
 
-EXECUTION_IMAGE = "python-code-evaluator-execution:3.14.7-v1"
+EXECUTION_IMAGE = "python-code-evaluator-execution:3.14.7-v2"
 MAX_SOURCE_BYTES = 32 * 1024
 MAX_CASES_PER_RUN = 50
 MAX_RUNNER_INPUT_BYTES = 1024 * 1024

@@ -1,322 +1,245 @@
 # Python Code Evaluator
 
-Python Code Evaluator keeps its v2.0.0 trusted-function CLI and adds a backend for a SQLite-backed exercise catalog and isolated evaluation of submitted Python functions. Submitted source runs only inside a disposable Docker container. The legacy CLI still runs trusted local functions in its own process and is not a sandbox.
+Python Code Evaluator v3.0.0 is a completed local, single-user application for practicing Python exercises and reviewing structured test results. It combines the trusted-function CLI with a browser-based exercise catalog, Docker-based submitted-code evaluation, saved reports, and database-backed analytics.
+
+> **Release status:** v3.0.0 implementation and local verification are complete. The GitHub release has not been published, and no v3.0.0 tag exists in the verified local repository state. Tags for v1.0.0 and v2.0.0 are present.
+
+![Python Code Evaluator dashboard showing database-backed evaluation totals, activity trends, and exercise performance](docs/screenshots/01-dashboard.png)
+
+*Dashboard overview using saved evaluation records, with activity and exercise performance for the selected date range.*
 
 ## Features
 
-- Execute registered local functions with positional arguments.
-- Compare results using exact equality by default, or optional numeric tolerance (including nested lists and dictionaries).
-- Distinguish passed tests, ordinary comparison failures, and execution errors.
-- Load and validate JSON test-case files with case-specific error messages.
-- Print per-test reports and combined summaries; export deterministic JSON to standard output.
-- Use the CLI without editing `main.py`.
-- Add trusted functions through a small registry API.
-- Run the test suite with pytest. The legacy evaluator package uses only the Python standard library at runtime.
-- Read exercise, test-suite, and official test-case data through a FastAPI backend.
-- Persist the initial catalog in SQLite with SQLAlchemy and versioned Alembic migrations.
-- Submit source against a known official suite and inspect per-test results and evaluation history.
-- Run submissions in a fixed, locally built Docker image with a pinned Python base image and restrictive container settings.
+- Browse the source-controlled exercise and official test-suite catalog.
+- Edit Python starter code in Monaco and synchronously run the selected suite.
+- Execute submitted code through a fixed Docker configuration; the API never falls back to running it in-process.
+- Review per-case outcomes, run-level status, and saved evaluation reports.
+- Browse and filter evaluation history, then reopen a report.
+- View real database-backed activity, exercise breakdown, and recent evaluations.
+- Recover expired running evaluations as interrupted without rerunning submitted code.
+- Use a responsive React interface with documented accessibility improvements.
+- Continue using the backward-compatible CLI for trusted, project-defined functions.
 
-The frontend now provides a catalog dashboard and exercise browsing. Submission editing, evaluation history lists, and analytics remain future work.
+## Technology
+
+| Area | Technologies | Responsibility |
+| --- | --- | --- |
+| Legacy evaluator | Python standard library | Trusted local function execution, JSON loading, comparison, reports, and CLI. |
+| Backend | FastAPI, Pydantic, SQLAlchemy, Alembic, SQLite | Catalog and evaluation APIs, validation, persistence, migrations, and analytics. |
+| Isolated execution | Docker, pinned Python 3.14.7 base image | Runs submitted functions using fixed resource and container restrictions. |
+| Frontend | React, TypeScript, Vite, Tailwind CSS, React Router, Monaco, Lucide React | Exercise workspace, code editor, reports, history, and dashboard. |
+| Tests | pytest, Vitest, Testing Library | Python unit/API/integration coverage and frontend component behavior. |
 
 ## Architecture
 
-| Module | Responsibility |
-|---|---|
-| `evaluator/runner.py` | Calls one trusted function and captures ordinary exceptions. |
-| `evaluator/comparator.py` | Applies exact comparison or optional numeric tolerance. |
-| `evaluator/engine.py` | Coordinates execution and comparison and creates per-case results. |
-| `evaluator/loader.py` | Loads JSON and validates test cases. |
-| `evaluator/reporter.py` | Builds summary data, prints text reports, and serializes JSON. |
-| `evaluator/registry.py` | Maps safe CLI names to explicitly trusted project functions. |
-| `evaluator/cli.py` | Parses commands, runs evaluations, and sets exit codes. |
-| `exercises/` | Contains the example functions that the registry exposes. |
-| `backend/app/models.py` | Defines exercise, test-suite, and test-case database models. |
-| `backend/app/api.py` | Serves read-only catalog and test-case endpoints plus submission and evaluation-history endpoints. |
-| `backend/app/seed.py` | Imports the existing exercise descriptions and JSON cases idempotently. |
-| `backend/app/execution/` | Validates execution inputs and starts/cleans up fixed-configuration Docker containers. |
-| `backend/app/services/evaluation_service.py` | Coordinates trusted suite lookup, isolated execution, comparison, and history persistence. |
-| `backend/execution_image/` | Contains the pinned image definition and the in-container worker. User code is loaded only inside this image. |
-| `backend/migrations/versions/0002_execution_history.py` | Adds submission, evaluation-run, and per-test-result history tables. |
-| `backend/migrations/` | Tracks SQLite schema changes with Alembic. |
-| `backend/tests/` | Tests migrations, models, seed data, and API behavior. |
-| `frontend/src/api/client.ts` | Centralizes the typed browser API requests and error handling. |
-| `frontend/src/layout/` and `frontend/src/pages/` | Provide responsive navigation and the dashboard, exercise catalog/details, history, and settings pages. |
+```mermaid
+flowchart LR
+    Browser[React frontend]
+    API[FastAPI API]
+    Catalog[Official exercise and suite catalog]
+    Service[Evaluation service]
+    Runner[Fixed Docker runner]
+    Worker[Disposable execution container]
+    DB[(SQLite and SQLAlchemy)]
+    Reports[Evaluation reports]
+    Views[History and dashboard analytics]
 
-### Project structure
-
-```text
-python-code-evaluator/
-├── evaluator/
-│   ├── __init__.py
-│   ├── __main__.py
-│   ├── cli.py
-│   ├── comparator.py
-│   ├── engine.py
-│   ├── loader.py
-│   ├── registry.py
-│   ├── reporter.py
-│   └── runner.py
-├── exercises/
-│   ├── __init__.py
-│   └── basic_exercises.py
-├── test_cases/
-├── tests/
-├── backend/
-│   ├── app/
-│   │   ├── api.py
-│   │   ├── database.py
-│   │   ├── execution/
-│   │   ├── main.py
-│   │   ├── models.py
-│   │   ├── schemas.py
-│   │   └── seed.py
-│   ├── migrations/
-│   ├── execution_image/
-│   │   ├── Dockerfile
-│   │   └── worker.py
-│   ├── tests/
-│   ├── test_cases/official/
-│   └── alembic.ini
-├── frontend/
-│   ├── src/
-│   │   ├── api/
-│   │   ├── components/
-│   │   ├── layout/
-│   │   ├── pages/
-│   │   └── types/
-│   ├── package.json
-│   └── vite.config.ts
-├── main.py                 # compatible all-exercises entry point
-├── requirements.txt        # backend and test dependencies
-└── README.md
+    Browser -->|catalog, submission, history, analytics requests| API
+    API --> Catalog
+    Catalog --> DB
+    API --> Service
+    Service -->|trusted suite inputs and source| Runner
+    Runner --> Worker
+    Worker -->|per-case actual results| Runner
+    Service -->|compare against backend-held expected values| Reports
+    Reports --> DB
+    DB --> Views
+    Views --> API
+    API --> Browser
 ```
 
-## Installation
+The legacy CLI under `evaluator/` is a separate path. It calls only registered, trusted local functions and is not used to execute browser submissions. See [Architecture](docs/ARCHITECTURE.md) for data flow and persistence details and [Security](docs/SECURITY.md) for execution limits and remaining risks.
 
-Use Python 3.10 or newer. Clone the repository and enter its directory:
+## Quick start
+
+### Prerequisites
+
+- Python 3.14.7 is the verified project baseline and matches the execution image's Python version. The repository does not declare a broader supported host-Python range.
+- Node.js and pnpm are needed for frontend development. The project does not pin a Node version or declare an `engines` range; the verified project baseline supplied for this release work used Node.js 24.22.3.
+- Docker Desktop or a compatible Docker Engine must be running to evaluate browser submissions.
+- Git.
+
+### Install Python dependencies and prepare the database
+
+Run from the repository root:
 
 ```bash
 git clone https://github.com/samansmd94/python-code-evaluator.git
 cd python-code-evaluator
-```
-
-Create and activate a virtual environment, then install the development dependency:
-
-```bash
 python3 -m venv .venv
-source .venv/bin/activate       # macOS/Linux
+source .venv/bin/activate
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-```
-
-The legacy evaluator package itself has no third-party runtime dependencies. The backend adds FastAPI, SQLAlchemy, and Alembic; pytest and HTTPX support automated tests.
-
-## Backend setup
-
-From the repository root, activate the virtual environment and install the project requirements as shown above. Apply the database migration, then start the API:
-
-```bash
 alembic -c backend/alembic.ini upgrade head
-uvicorn backend.app.main:app --reload
 ```
 
-On startup, the backend synchronizes the three managed exercises and corrected official test cases from `backend/test_cases/official/`. This also repairs catalog rows from the earlier Phase 2 seed; repeated seeding does not create duplicate records. The default database is `backend/data/evaluator.sqlite3`; that local data file is ignored by Git. Evaluation-history tables are created by the Alembic migration.
+The default database is `backend/data/evaluator.sqlite3`. Applying migrations creates or updates that database. The application seeds the three managed web exercises and their official cases at startup. Do not point this setup at a database you need to preserve unless you have reviewed and backed it up.
 
-To use another SQLite file, set `DATABASE_URL` before both migration and startup:
+To select another SQLite database, set `DATABASE_URL` before migration and startup. Example:
 
 ```bash
 export DATABASE_URL="sqlite:////absolute/path/to/evaluator.sqlite3"
 alembic -c backend/alembic.ini upgrade head
+```
+
+### Build the fixed execution image
+
+From the repository root, with Docker running:
+
+```bash
+docker build -f backend/execution_image/Dockerfile \
+  -t python-code-evaluator-execution:3.14.7-v2 backend/execution_image
+```
+
+The tag is the one configured by the backend. The Dockerfile pins its Python 3.14.7 slim Bookworm base by digest. The application does not pull or substitute another execution image.
+
+### Start the backend and frontend
+
+In one terminal, from the repository root with the virtual environment active:
+
+```bash
 uvicorn backend.app.main:app --reload
 ```
 
-The API is documented at `http://127.0.0.1:8000/docs`. Catalog endpoints are read-only:
-
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/health` | Process health check. |
-| GET | `/api/exercises` | List exercises. |
-| GET | `/api/exercises/{exercise_slug}` | Get exercise details. |
-| GET | `/api/exercises/{exercise_slug}/test-suites` | List an exercise's suites. |
-| GET | `/api/test-suites` | List suites; optional `exercise_slug` filter. |
-| GET | `/api/test-suites/{suite_slug}` | Get suite details and case count. |
-| GET | `/api/test-suites/{suite_slug}/test-cases` | List official test cases in order. |
-| POST | `/api/submissions` | Evaluate submitted source against a named official suite. |
-| GET | `/api/evaluations/{evaluation_id}` | Retrieve a saved evaluation report. |
-
-There is no API route for changing official cases, and submission requests cannot provide a function name, test inputs, or Docker settings.
-
-### Docker execution setup
-
-Install and start Docker Desktop (or a compatible Docker Engine), then build the fixed execution image from the repository root:
-
-```bash
-docker build -f backend/execution_image/Dockerfile \\
-  -t python-code-evaluator-execution:3.14.7-v1 backend/execution_image
-```
-
-The image uses the Python 3.14.7 slim Bookworm image pinned by digest. The API checks for this local image and does not pull or substitute another image. If Docker or the image is unavailable, submission requests return a safe `503` response; there is no in-process fallback.
-
-With the API running, submit a solution using the suite slug:
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/submissions \\
-  -H 'Content-Type: application/json' \\
-  -d '{"test_suite_slug":"addition-default-v1","source_code":"def add(a, b):\\n    return a + b\\n"}'
-```
-
-The JSON response includes the evaluation and submission IDs, status, passed/failed/error counts, success rate, elapsed time, and individual case results. Retrieve it later with `GET /api/evaluations/{evaluation_id}`. The complete submission request body is limited to 256 KiB before JSON parsing, source is limited to 32 KiB, and suites are limited to 50 cases. Per-case and whole-run timeouts, output caps, and container resource limits are enforced by the execution configuration.
-
-Possible run statuses are `completed`, `invalid_submission`, `timed_out`, `infrastructure_error`, and `internal_error`. A wrong return value is `failed`; syntax errors, missing functions, runtime errors, timeouts, and output-limit events are separately reported as test errors. Infrastructure failures are recorded and returned as a safe service error with the evaluation ID. Unexpected internal evaluation failures are saved as a terminal `internal_error` report without exposing exception details.
-
-Run backend and evaluator tests together with `python -m pytest -q`.
-
-## Frontend setup
-
-The frontend uses React, TypeScript, Vite, Tailwind CSS, React Router, and Lucide icons. It reads exercise, suite, and official case data from the existing backend. From a separate terminal at the repository root:
+In a second terminal:
 
 ```bash
 cd frontend
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Vite serves the frontend at `http://localhost:5173` and proxies `/api` and `/health` to `http://127.0.0.1:8000`; this same-origin proxy means development does not require CORS. The default API base is `/api`. To use another API origin, copy `.env.example` to `.env.local`, set `VITE_API_BASE_URL` to that API's `/api` URL, and set the backend's `CORS_ORIGINS` environment variable to the exact frontend origin (for example, `http://localhost:5173`). CORS is disabled unless origins are explicitly configured.
+Open <http://localhost:5173>. The API and interactive OpenAPI documentation are at <http://127.0.0.1:8000> and <http://127.0.0.1:8000/docs>.
 
-The Dashboard displays only live exercise, suite, and official-case counts. The current backend has no trend or aggregate analytics endpoints, so no charts or performance figures are fabricated. Recharts is deferred until real time-series data is available. Evaluation History explains that only ID-based report retrieval exists; Settings is a clear placeholder. The code editor and submission UI are not part of this phase.
+The Vite development server proxies `/api` and `/health` to port 8000. The default `VITE_API_BASE_URL` is empty. For a separate API origin, copy `frontend/.env.example` to `frontend/.env.local`, set `VITE_API_BASE_URL` to the API base ending in `/api`, and set backend `CORS_ORIGINS` to the exact frontend origin. CORS is off unless configured. See [Development](docs/DEVELOPMENT.md) for environment details.
 
-Create a production bundle and run frontend tests from `frontend/`:
+## Example workflow
 
-```bash
-pnpm build
-pnpm test
-```
+1. Open **Exercises** and choose an exercise.
+2. Read the function signature and requirements, choose an available suite, and edit the starter code.
+3. Select **Run Tests**. The backend looks up the official function and cases, then sends the bounded source and inputs to the fixed Docker runner.
+4. Review passed, failed, and error outcomes and the run-level status in the report.
+5. Return to **Evaluation History** to filter and reopen saved evaluations.
+6. Open **Dashboard** to see metrics calculated from stored evaluation records.
 
-### Legacy and official test data
+Submission is synchronous. A response may be `503` if Docker or the configured image is unavailable; the application does not use unsafe in-process execution as a fallback.
 
-The legacy CLI continues to use the original files in `test_cases/`. Those files are unchanged, including their demonstration mismatch and division-by-zero execution error. The web catalog seeds from separate files in `backend/test_cases/official/`: addition correctly expects `5` for `[2, 3]`, and the division exercise explicitly requires returning `None` when the divisor is zero. An execution exception remains an error and is not counted as a pass.
+## API overview
 
-## Usage
+All application API routes use the `/api` prefix. The catalog has read-only endpoints; there is no API route for changing official suites or cases.
 
-Run one registered function and its test file:
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/exercises` | List exercises. |
+| `GET` | `/api/exercises/{exercise_slug}` | Read exercise details. |
+| `GET` | `/api/exercises/{exercise_slug}/test-suites` | List suites for an exercise. |
+| `GET` | `/api/test-suites` | List suites, optionally filtered by `exercise_slug`. |
+| `GET` | `/api/test-suites/{suite_slug}` | Read suite metadata and case count. |
+| `GET` | `/api/test-suites/{suite_slug}/test-cases` | Read official cases. |
+| `POST` | `/api/submissions` | Evaluate source against a known suite. |
+| `GET` | `/api/evaluations` | Paginated summary history; optional `exercise_slug`. |
+| `GET` | `/api/evaluations/{evaluation_id}` | Read a saved detailed report. |
+| `GET` | `/api/analytics/dashboard?range=7d` | Read database-backed dashboard metrics (`7d` or `30d`). |
 
-```bash
-python -m evaluator run --function add --tests test_cases/addition.json
-```
+The submission body takes `test_suite_slug` and `source_code`. It does not accept a function name, expected values, Docker settings, or custom cases. See the API docs at `/docs` for schemas and response details.
 
-Other registered functions are `divide` and `greet`:
+## Legacy CLI
 
-```bash
-python -m evaluator run --function greet --tests test_cases/greeting.json
-python -m evaluator run --function divide --tests test_cases/division.json
-```
-
-Use `--format json` to write a machine-readable report to standard output. Add `--tolerance` to allow small numeric differences:
-
-```bash
-python -m evaluator run --function add --tests test_cases/addition.json --format json
-python -m evaluator run --function divide --tests test_cases/division.json --tolerance 0.000001
-```
-
-Get command help with:
+The CLI remains for registered trusted local functions. Its demonstration JSON files in `test_cases/` are separate from the corrected official web catalog in `backend/test_cases/official/`.
 
 ```bash
 python -m evaluator --help
-python -m evaluator run --help
+python -m evaluator run --function greet --tests test_cases/greeting.json
+python -m evaluator run --function divide --tests test_cases/division.json --tolerance 0.000001
 ```
 
-`python main.py` remains available and runs the three example evaluations together.
+The CLI evaluates trusted functions in the current Python process. Do not use it for arbitrary submitted code. The legacy evaluator package's runtime code uses only the Python standard library; the full application has additional dependencies.
 
-### Exit codes
+## Tests and build
 
-- `0`: all test cases passed.
-- `1`: at least one test failed or raised an execution error.
-- `2`: invalid CLI arguments or an input file could not be loaded.
-
-An invalid function name is rejected by the CLI's registered choices; user-provided names are never imported or evaluated dynamically.
-
-## JSON test-case format
-
-The root must be a non-empty array. Each item must contain exactly `input` and `expected`. `input` is a non-empty array of positional arguments. `expected` may be any standard JSON value: `null`, a string, number, boolean, array, or object. Values nested inside inputs and expected results must also be JSON values.
-
-```json
-[
-  {"input": [2, 3], "expected": 5},
-  {"input": [10, 20], "expected": 30}
-]
-```
-
-Unexpected fields, missing fields, invalid JSON, empty files, and empty case arrays are reported as input errors. Empty `input` arrays are rejected to match the original format; functions that take no arguments can still be evaluated directly through the Python API.
-
-## Results and example output
-
-Each evaluation result contains `input`, `expected`, `actual`, `passed`, `error`, `status`, and `test_number`. `status` is `passed`, `failed`, or `error`; Each test is counted in exactly one category: passed, failed, or error. Execution errors are reported separately and are not included in the failed count.
-
-Text output includes each case and a summary. A successful run ends with a summary like:
-
-```text
-Total tests: 2
-Passed: 2
-Failed: 0
-Errors: 0
-Success rate: 100.00%
-```
-
-JSON output is a stable object with `total`, `passed`, `failed`, `errors`, `success_rate`, and `results` fields. It is intended for other tools to consume.
-
-## Add a trusted function
-
-Define the function in project code and add it to the registry in
-`evaluator/registry.py`. The CLI's choices are built from that registry:
-
-```python
-from exercises.my_exercises import my_function
-from evaluator.registry import register_function
-
-register_function("my_function", my_function)
-```
-
-For applications embedding the evaluator, `register_function(name, function)`
-provides the same registration API. Only add functions you trust.
-
-## Error handling and logging
-
-The legacy runner catches ordinary exceptions raised while calling a trusted function, returns the error message, and logs a warning with the function name and error. The submission service returns safe categories for worker errors and does not expose container output or internal exception details. It keeps the distinction between an execution error and a result that simply did not match. Invalid test files produce clear `ValueError` or `FileNotFoundError` messages; the CLI displays those as concise errors and exits with code 2. Reports go to standard output, while logs and CLI errors go to standard error.
-
-## Automated tests
-
-Run all automated tests from the project root:
+From the repository root, run the complete Python suite (including `tests/` and `backend/tests/`):
 
 ```bash
 python -m pytest -q
 ```
 
-The suite covers execution, comparison, evaluation, loader validation, reporting, registry-backed CLI behavior, backend API and persistence, request-body limits, and Docker runner configuration/cleanup. Docker interactions are mocked in regular unit/API tests, so the normal suite does not require a Docker daemon.
-
-To run the optional real-container integration test, build the fixed image as shown above, ensure Docker is running, then run:
+Real Docker integration tests are opt-in and require the image above and a running Docker daemon:
 
 ```bash
 RUN_DOCKER_INTEGRATION=1 python -m pytest -q backend/tests/test_docker_integration.py
 ```
 
-The integration tests run real submissions in disposable containers. They cover result-serializer monkeypatching, source syntax errors versus runtime `SyntaxError`, runtime failures, timeouts, and container removal. Without the environment variable, pytest skips these tests.
+Without the variable, those integration tests are skipped. Normal Python tests use mocks/fakes for Docker and do not require a Docker daemon.
 
-## Limitations and security considerations
+From `frontend/`, run the frontend tests and production build (the build script also runs TypeScript project checks):
 
-The backend does not use `eval()` or `exec()` to run submitted code in the FastAPI process. It passes a bounded request to a fixed local Docker image. Inside the container, a supervisor launches a fresh Python child for each test. The child output is treated as untrusted data; the supervisor validates it, assigns the outcome status, and builds the structured response. Official expected values stay in the backend, where comparison happens. The separate process helps keep module changes such as a `json.dumps` monkeypatch away from the supervisor, but process separation alone is not a complete security boundary.
+```bash
+pnpm test
+pnpm build
+```
 
-Each container has no network, uses a non-root user, a read-only root filesystem with a restricted temporary directory, dropped Linux capabilities, no-new-privileges, and fixed CPU, memory, process-count, file, output, and time limits. The container receives only source, a trusted function name, and official inputs; it has no host mounts, project directory, Docker socket, database, or application credentials. Containers are automatically removed on exit and explicitly removed by the runner. A cleanup failure is logged; if execution otherwise succeeded, it is returned as an infrastructure error.
+The final local verification completed with **130 Python tests passed**, including **10 real Docker integration tests**, and **42 frontend tests passed** (172 total; zero failures and zero skips). TypeScript validation, the production frontend build, migration 0005 inspection, the legacy CLI smoke test, and 20 manual browser checks also passed. These results describe the verified local run, not a guarantee for other machines or future changes. The project does not currently include an automated CI workflow. A non-blocking Starlette/httpx deprecation warning remains.
 
-Docker isolation reduces risk but is not an absolute security boundary, and this project is not production-grade hostile-code isolation. Container-runtime or kernel vulnerabilities, configuration mistakes, denial-of-service attempts, and resource contention remain possible. Do not expose this local single-user application to the public internet or treat it as a secure multi-tenant execution service. A production service would need a hardened, separately managed isolation layer or execution service, stronger tenant separation, monitoring, operational controls, and ongoing security review. The legacy CLI remains for trusted, project-defined functions only; it executes in-process and must never be used for arbitrary submitted code.
+## Security and limits
 
-## Roadmap
+Submitted code is untrusted. It runs only through the configured disposable Docker execution path, with fixed image and options, disabled network access, a non-root user, a read-only root filesystem, bounded temporary storage, CPU/memory/process/file/output/time limits, and cleanup checks. Expected values remain in the backend comparison path rather than being sent to the submitted function. These controls reduce risk; they do not make Docker an absolute security boundary.
 
-- Add broader examples for validation and comparison behavior.
-- Consider richer output destinations and summary formats if users need them.
-- Add operational monitoring and review hardened isolation options before considering public or multi-user hosting.
+This is a local, single-user learning and portfolio project. Authentication, multi-user authorization, and public deployment controls are not implemented. It is not production-grade hostile-code isolation and should not be exposed as a public code-running service. Review [Security](docs/SECURITY.md) before enabling submissions. The legacy CLI runs trusted registered functions in-process and has a different security model.
 
-The current API can evaluate submitted code only through the fixed Docker execution path described above. The trusted CLI remains a separate in-process tool.
+## Application Showcase
+
+### Exercise catalog
+
+![Exercise catalog displaying the three available exercises, difficulty labels, and function signatures](docs/screenshots/02-exercises.png)
+
+*Browse the available exercises and review their requirements before opening a workspace.*
+
+### Interactive Python editor
+
+![Exercise workspace with requirements, examples, Python starter code in Monaco, and the Run Tests action](docs/screenshots/03-code-editor.png)
+
+*Read the exercise guidance beside the editor, then run the selected official test suite.*
+
+### Evaluation report
+
+![Saved evaluation report showing completed status, test counts, duration, and individual passing cases](docs/screenshots/04-evaluation-report.png)
+
+*Inspect a saved report with run status and individual recorded outcomes.*
+
+### Persistent evaluation history
+
+![Evaluation history page showing real saved runs, timestamps, statuses, outcome counts, and report links](docs/screenshots/05-evaluation-history.png)
+
+*Filter and reopen previous evaluations, including attempts with unavailable results.*
+
+### Mobile dashboard
+
+<p align="center">
+  <img src="docs/screenshots/06-mobile-dashboard.png" alt="Responsive mobile dashboard with evaluation summary cards and activity chart" width="320">
+</p>
+
+*The dashboard adapts to a narrow mobile viewport while keeping its real metrics and activity chart available.*
+
+For screenshot capture details and portfolio descriptions, see [Portfolio presentation notes](docs/PORTFOLIO.md).
+
+## Project evolution
+
+- **v1.0.0:** the original trusted local-function evaluator and pytest-based project, recorded by the `v1.0.0` tag.
+- **v2.0.0:** the trusted evaluator's registry-based CLI, stronger JSON validation, comparison options, reporting, and documentation, recorded by the `v2.0.0` tag.
+- **v3.0.0 (not yet released):** the completed full-stack platform with the FastAPI catalog, Docker-isolated submissions, durable reports and recovery, evaluation history, dashboard analytics, and React/TypeScript frontend.
+
+See [CHANGELOG.md](CHANGELOG.md) for the feature summary and [Development](docs/DEVELOPMENT.md) for contributor commands. Accessibility notes are in [frontend/ACCESSIBILITY.md](frontend/ACCESSIBILITY.md).
 
 ## License
 
-To be determined.
+Python Code Evaluator's own code and documentation are licensed under the [MIT License](LICENSE). Third-party dependencies remain under their respective licenses; retain their notices when redistributing those packages or a bundled application build.

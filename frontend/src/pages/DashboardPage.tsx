@@ -1,184 +1,180 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import {
+  Activity,
+  AlertTriangle,
   ArrowRight,
-  BookOpenCheck,
   CheckCircle2,
-  ClipboardList,
-  FlaskConical,
+  CircleX,
+  ListChecks,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { ApiError, getExercises, getTestSuites } from "../api/client";
+import { ApiError, getDashboardAnalytics, getExercises } from "../api/client";
+import { DashboardActivityChart } from "../components/dashboard/DashboardActivityChart";
+import { ExerciseBreakdown } from "../components/dashboard/ExerciseBreakdown";
+import { RecentEvaluations } from "../components/dashboard/RecentEvaluations";
 import { PageHeader } from "../components/PageHeader";
 import { StatePanel } from "../components/StatePanel";
-import type { Exercise, TestSuite } from "../types/api";
+import type { DashboardAnalyticsResponse, DashboardRange, Exercise } from "../types/api";
 
 export function DashboardPage() {
-  const [catalog, setCatalog] = useState<{
-    exercises: Exercise[];
-    suites: TestSuite[];
-  } | null>(null);
+  const [analytics, setAnalytics] = useState<DashboardAnalyticsResponse | null>(null);
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [exerciseCatalogError, setExerciseCatalogError] = useState(false);
+  const [range, setRange] = useState<DashboardRange>("7d");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    Promise.all([getExercises(), getTestSuites()])
-      .then(([exercises, suites]) => {
-        if (active) setCatalog({ exercises, suites });
+    getExercises().then((rows) => {
+      if (active) setExercises(rows);
+    }).catch(() => {
+      if (active) setExerciseCatalogError(true);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    getDashboardAnalytics(range)
+      .then((response) => {
+        if (active) setAnalytics(response);
       })
       .catch((cause: unknown) => {
         if (!active) return;
         setError(
           cause instanceof ApiError
             ? cause.message
-            : "The catalog could not be loaded.",
+            : "Dashboard analytics could not be loaded.",
         );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => { active = false; };
+  }, [range]);
 
   return (
     <>
       <PageHeader
         eyebrow="Workspace overview"
         title="Dashboard"
-        description="A live overview of the exercise catalog and official test suites."
+        description="A database-backed view of evaluation activity and test outcomes."
+        action={(
+          <label className="dashboard-range-control">
+            <span>Date range</span>
+            <select
+              aria-label="Dashboard activity date range"
+              value={range}
+              onChange={(event) => setRange(event.currentTarget.value as DashboardRange)}
+              disabled={loading}
+            >
+              <option value="7d">Last 7 days</option>
+              <option value="30d">Last 30 days</option>
+            </select>
+          </label>
+        )}
       />
 
       {error ? (
         <StatePanel
           kind="error"
-          title="Catalog unavailable"
+          title="Dashboard unavailable"
           message={error}
-          action={
-            <button className="button-secondary" onClick={() => window.location.reload()}>
+          action={(
+            <button className="button-secondary" type="button" onClick={() => window.location.reload()}>
               Try again
             </button>
-          }
+          )}
         />
-      ) : catalog === null ? (
+      ) : loading || analytics === null ? (
         <StatePanel
           kind="loading"
-          title="Loading workspace"
-          message="Retrieving the exercise catalog from the backend."
-        />
-      ) : catalog.exercises.length === 0 ? (
-        <StatePanel
-          kind="empty"
-          title="No exercises yet"
-          message="The backend catalog is empty. Add an exercise to the official catalog to see it here."
+          title="Loading dashboard analytics"
+          message="Calculating evaluation summaries from the local database."
         />
       ) : (
         <>
-          <section className="welcome-panel">
-            <div className="welcome-copy">
-              <span className="welcome-kicker">Catalog snapshot</span>
-              <h2>Build confidence, one test at a time.</h2>
-              <p>
-                Explore the available Python exercises and inspect the official
-                cases that define each one.
-              </p>
-              <Link to="/exercises" className="button-light">
-                Browse exercises <ArrowRight size={16} />
-              </Link>
-            </div>
-            <div className="welcome-art" aria-hidden="true">
-              <div className="welcome-art-square square-one" />
-              <div className="welcome-art-square square-two" />
-              <div className="welcome-art-square square-three" />
-              <Code2Graphic />
-            </div>
-          </section>
+          {analytics.overview.total_evaluations === 0 ? (
+            <section className="dashboard-empty-banner" role="status">
+              <Activity size={18} />
+              <span>No evaluations are recorded yet. Run tests from an exercise to populate these views.</span>
+              <Link to="/exercises">Browse exercises <ArrowRight size={14} /></Link>
+            </section>
+          ) : null}
 
-          <section className="stats-grid" aria-label="Live catalog counts">
-            <CatalogStat
-              label="Exercises"
-              value={catalog.exercises.length}
-              detail="Available in the catalog"
-              icon={<BookOpenCheck size={19} />}
+          <section className="dashboard-overview-grid" aria-label="All-time evaluation overview">
+            <OverviewStat
+              label="Total evaluations"
+              value={analytics.overview.total_evaluations}
+              detail="All saved evaluation runs"
+              icon={<Activity size={18} />}
               tone="blue"
             />
-            <CatalogStat
-              label="Test suites"
-              value={catalog.suites.length}
-              detail="Official versioned suites"
-              icon={<FlaskConical size={19} />}
-              tone="violet"
-            />
-            <CatalogStat
-              label="Official test cases"
-              value={catalog.suites.reduce((total, suite) => total + suite.case_count, 0)}
-              detail="Across the listed suites"
-              icon={<ClipboardList size={19} />}
+            <OverviewStat
+              label="Completed evaluations"
+              value={analytics.overview.completed_evaluations}
+              detail="Run status: completed"
+              icon={<CheckCircle2 size={18} />}
               tone="green"
             />
+            <OverviewStat
+              label="Runs with failed tests"
+              value={analytics.overview.evaluations_with_failed_tests}
+              detail="At least one incorrect result"
+              icon={<CircleX size={18} />}
+              tone="red"
+            />
+            <OverviewStat
+              label="Runs with errors"
+              value={analytics.overview.evaluations_with_errors}
+              detail="Test, timeout, or service error"
+              icon={<AlertTriangle size={18} />}
+              tone="amber"
+            />
+            <OverviewStat
+              label="Overall test pass rate"
+              value={formatRate(analytics.overview.overall_test_pass_rate)}
+              detail="Known per-case outcomes"
+              icon={<CheckCircle2 size={18} />}
+              tone="green"
+            />
+            <OverviewStat
+              label="Cases with recorded outcomes"
+              value={analytics.overview.cases_with_recorded_outcomes}
+              detail="Top-level timeouts excluded"
+              icon={<ListChecks size={18} />}
+              tone="violet"
+            />
           </section>
 
-          <section className="dashboard-lower-grid">
-            <div className="surface-card catalog-card">
-              <div className="card-heading-row">
-                <div>
-                  <p className="eyebrow">Getting started</p>
-                  <h2>Explore your catalog</h2>
-                </div>
-                <span className="card-icon-circle">
-                  <CheckCircle2 size={18} />
-                </span>
-              </div>
-              <p className="card-body-copy">
-                Exercise descriptions, function signatures, examples, and
-                official expected results are loaded from the backend.
-              </p>
-              <div className="dashboard-exercise-list">
-                {catalog.exercises.slice(0, 3).map((exercise) => (
-                  <Link
-                    key={exercise.id}
-                    to={`/exercises/${encodeURIComponent(exercise.slug)}`}
-                    className="dashboard-exercise-row"
-                  >
-                    <span className="exercise-row-mark">
-                      {exercise.function_name.slice(0, 1).toUpperCase()}
-                    </span>
-                    <span className="exercise-row-text">
-                      <strong>{exercise.title}</strong>
-                      <code>{exercise.function_signature}</code>
-                    </span>
-                    <ArrowRight size={16} />
-                  </Link>
-                ))}
-              </div>
-              {catalog.exercises.length > 3 ? (
-                <Link to="/exercises" className="text-link mt-4">
-                  View all {catalog.exercises.length} exercises <ArrowRight size={15} />
-                </Link>
-              ) : null}
-            </div>
-
-            <div className="surface-card insight-placeholder">
-              <span className="placeholder-icon">
-                <ClipboardList size={20} />
-              </span>
-              <p className="eyebrow">Evaluation insights</p>
-              <h2>History analytics are not available yet</h2>
-              <p className="card-body-copy">
-                This backend provides individual evaluation reports, but does
-                not yet provide a history feed or trend data. No performance
-                figures are shown until those records can be queried.
-              </p>
-              <Link to="/history" className="text-link mt-5">
-                About evaluation history <ArrowRight size={15} />
-              </Link>
-            </div>
+          <section className="dashboard-analytics-grid">
+            <DashboardActivityChart
+              activity={analytics.activity}
+              rangeDays={analytics.range.days}
+            />
+            <ExerciseBreakdown
+              exercises={analytics.exercise_breakdown}
+              rangeDays={analytics.range.days}
+            />
           </section>
+
+          <RecentEvaluations evaluations={analytics.recent_evaluations} />
+          {exerciseCatalogError ? (
+            <p className="inline-warning" role="status">
+              Exercise shortcuts are unavailable because the exercise catalog could not be loaded.
+            </p>
+          ) : <CatalogQuickLinks exercises={exercises} />}
         </>
       )}
     </>
   );
 }
 
-function CatalogStat({
+function OverviewStat({
   label,
   value,
   detail,
@@ -186,31 +182,59 @@ function CatalogStat({
   tone,
 }: {
   label: string;
-  value: number;
+  value: number | string;
   detail: string;
   icon: ReactNode;
-  tone: "blue" | "violet" | "green";
+  tone: "blue" | "green" | "red" | "amber" | "violet";
 }) {
   return (
-    <article className="surface-card stat-card" aria-label={`${label}: ${value}`}>
-      <div className="stat-topline">
+    <article className="surface-card dashboard-stat-card" aria-label={`${label}: ${value}`}>
+      <div className="dashboard-stat-label">
         <span>{label}</span>
-        <span className={`stat-icon stat-icon-${tone}`}>{icon}</span>
+        <span className={`dashboard-stat-icon dashboard-stat-icon-${tone}`}>{icon}</span>
       </div>
-      <strong className="stat-value">{value}</strong>
-      <span className="stat-detail">{detail}</span>
+      <strong className="dashboard-stat-value">{value}</strong>
+      <small>{detail}</small>
     </article>
   );
 }
 
-function Code2Graphic() {
+function CatalogQuickLinks({ exercises }: { exercises: Exercise[] }) {
   return (
-    <div className="code-graphic">
-      <span />
-      <span />
-      <span />
-      <span />
-      <span />
-    </div>
+    <section className="surface-card dashboard-panel dashboard-catalog-panel">
+      <div className="dashboard-panel-heading">
+        <div>
+          <p className="eyebrow">Practice catalog</p>
+          <h2>Explore exercises</h2>
+        </div>
+        <Link className="text-link" to="/exercises">All exercises <ArrowRight size={14} /></Link>
+      </div>
+      {exercises.length === 0 ? (
+        <p className="dashboard-chart-empty">Exercise shortcuts are unavailable. Browse the catalog to see available exercises.</p>
+      ) : (
+        <div className="dashboard-exercise-list">
+          {exercises.slice(0, 4).map((exercise) => (
+            <Link
+              key={exercise.id}
+              to={`/exercises/${encodeURIComponent(exercise.slug)}`}
+              className="dashboard-exercise-row"
+            >
+              <span className="exercise-row-mark">
+                {exercise.function_name.slice(0, 1).toUpperCase()}
+              </span>
+              <span className="exercise-row-text">
+                <strong>{exercise.title}</strong>
+                <code>{exercise.function_signature}</code>
+              </span>
+              <ArrowRight size={16} />
+            </Link>
+          ))}
+        </div>
+      )}
+    </section>
   );
+}
+
+function formatRate(rate: number | null): string {
+  return rate === null ? "N/A" : `${rate.toFixed(1)}%`;
 }

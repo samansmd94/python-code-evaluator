@@ -25,7 +25,6 @@ export function StatePanel({
     <section
       className="state-panel"
       role={kind === "error" ? "alert" : "status"}
-      aria-live="polite"
     >
       <span className={`state-icon state-icon-${kind}`}>
         <Icon size={19} className={kind === "loading" ? "animate-spin" : ""} />

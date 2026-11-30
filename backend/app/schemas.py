@@ -1,6 +1,6 @@
 """Pydantic response schemas for the read-only catalog API."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -89,8 +89,11 @@ RunStatus = Literal[
     "completed",
     "invalid_submission",
     "timed_out",
+    "output_limit",
     "infrastructure_error",
     "internal_error",
+    "running",
+    "interrupted",
 ]
 
 
@@ -123,11 +126,111 @@ class EvaluationRead(BaseModel):
     passed_tests: int
     failed_tests: int
     error_tests: int
-    success_rate: float
+    success_rate: float | None
     duration_ms: int
     failure_message: str | None
     created_at: datetime
     test_results: list[TestResultRead]
+
+
+class EvaluationSummaryRead(BaseModel):
+    """Compact, non-sensitive information for evaluation history listings."""
+
+    id: int
+    exercise_slug: str
+    exercise_title: str
+    test_suite_slug: str
+    test_suite_name: str
+    created_at: datetime
+    status: RunStatus
+    passed_tests: int
+    failed_tests: int
+    total_tests: int
+    success_rate: float | None
+    duration_ms: int
+
+
+class EvaluationPageRead(BaseModel):
+    """One bounded page of history summaries and the matching total count."""
+
+    items: list[EvaluationSummaryRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class DashboardRangeRead(BaseModel):
+    """UTC calendar window used for ranged dashboard sections."""
+
+    days: Literal[7, 30]
+    start_date: date
+    end_date: date
+    timezone: Literal["UTC"] = "UTC"
+
+
+class DashboardOverviewRead(BaseModel):
+    """All-time run totals and counts for known per-case outcomes."""
+
+    total_evaluations: int
+    completed_evaluations: int
+    evaluations_with_failed_tests: int
+    evaluations_with_errors: int
+    cases_with_recorded_outcomes: int
+    passed_tests: int
+    failed_tests: int
+    error_tests: int
+    overall_test_pass_rate: float | None
+
+
+class DashboardActivityDayRead(BaseModel):
+    """Run and test-outcome counts recorded on one UTC calendar date."""
+
+    date: date
+    evaluations: int
+    passed_tests: int
+    failed_tests: int
+    error_tests: int
+
+
+class DashboardExerciseRead(BaseModel):
+    """Evaluation and known test-outcome counts for one exercise."""
+
+    exercise_slug: str
+    exercise_title: str
+    evaluations: int
+    cases_with_recorded_outcomes: int
+    passed_tests: int
+    failed_tests: int
+    error_tests: int
+    pass_rate: float | None
+
+
+class DashboardRecentEvaluationRead(BaseModel):
+    """Safe recent evaluation summary without source or test details."""
+
+    id: int
+    exercise_slug: str
+    exercise_title: str
+    test_suite_slug: str
+    test_suite_name: str
+    created_at: datetime
+    status: RunStatus
+    cases_with_recorded_outcomes: int
+    passed_tests: int
+    failed_tests: int
+    error_tests: int
+    success_rate: float | None
+    duration_ms: int
+
+
+class DashboardAnalyticsRead(BaseModel):
+    """Real database-backed data for the analytics dashboard."""
+
+    range: DashboardRangeRead
+    overview: DashboardOverviewRead
+    activity: list[DashboardActivityDayRead]
+    exercise_breakdown: list[DashboardExerciseRead]
+    recent_evaluations: list[DashboardRecentEvaluationRead]
 
 
 class ExecutionFailureDetail(BaseModel):

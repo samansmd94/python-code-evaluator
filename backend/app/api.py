@@ -2,26 +2,42 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from .database import get_db
 from .models import Exercise, TestCase, TestSuite
 from .schemas import (
+    DashboardAnalyticsRead,
     EvaluationRead,
+    EvaluationPageRead,
     ExerciseRead,
     SubmissionCreate,
     TestCaseRead,
     TestSuiteRead,
 )
+from .services.analytics_service import DashboardAnalyticsService
 from .services.evaluation_service import (
     EvaluationService,
+    ExerciseNotFoundError,
     ExecutionUnavailableError,
     SuiteNotFoundError,
 )
 
 router = APIRouter(prefix="/api")
+
+
+@router.get("/analytics/dashboard", response_model=DashboardAnalyticsRead)
+def get_dashboard_analytics(
+    request: Request,
+    date_range: str = Query(default="7d", alias="range", pattern="^(7d|30d)$"),
+    session: Session = Depends(get_db),
+) -> DashboardAnalyticsRead:
+    """Return bounded, database-aggregated dashboard analytics."""
+    request.app.state.evaluation_recovery_service.recover(session)
+    service: DashboardAnalyticsService = request.app.state.dashboard_analytics_service
+    return service.get_dashboard(session, date_range)
 
 
 @router.get("/exercises", response_model=list[ExerciseRead])
@@ -115,6 +131,7 @@ def create_submission(
     session: Session = Depends(get_db),
 ) -> EvaluationRead:
     """Evaluate source in Docker; function name and cases come from the suite."""
+    request.app.state.evaluation_recovery_service.recover(session)
     service: EvaluationService = request.app.state.evaluation_service
     try:
         return service.submit(session, payload)
@@ -130,6 +147,28 @@ def create_submission(
         )
 
 
+@router.get("/evaluations", response_model=EvaluationPageRead)
+def list_evaluations(
+    request: Request,
+    session: Session = Depends(get_db),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    exercise_slug: str | None = Query(default=None, min_length=1, max_length=80),
+) -> EvaluationPageRead:
+    """List bounded evaluation summaries, optionally filtered by exercise."""
+    request.app.state.evaluation_recovery_service.recover(session)
+    service: EvaluationService = request.app.state.evaluation_service
+    try:
+        return service.list_evaluations(
+            session,
+            limit=limit,
+            offset=offset,
+            exercise_slug=exercise_slug,
+        )
+    except ExerciseNotFoundError:
+        raise HTTPException(status_code=404, detail="Exercise not found")
+
+
 @router.get("/evaluations/{evaluation_id}", response_model=EvaluationRead)
 def get_evaluation(
     evaluation_id: int,
@@ -137,6 +176,7 @@ def get_evaluation(
     session: Session = Depends(get_db),
 ) -> EvaluationRead:
     """Retrieve a persisted evaluation and its per-test history."""
+    request.app.state.evaluation_recovery_service.recover(session)
     service: EvaluationService = request.app.state.evaluation_service
     evaluation = service.get_evaluation(session, evaluation_id)
     if evaluation is None:
