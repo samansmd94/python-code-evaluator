@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the completed v3.0.0 implementation. The release is not yet published. The application is local and single-user, not a multi-tenant service.
+This document describes the full-stack application introduced in v3.0.0 and maintained in the v3.0.1 release candidate. The v3.0.1 release has not been published. The application is local and single-user, not a multi-tenant service.
 
 ## Repository map
 

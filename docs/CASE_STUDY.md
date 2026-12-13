@@ -1,9 +1,9 @@
 # Python Code Evaluator — Full-Stack Automated Code Evaluation Platform
 
-**Version:** 3.0.0  
+**Version:** 3.0.1
 **Project type:** Independent, AI-assisted software development project  
 **Role:** Python Backend & Full-Stack Developer  
-**Status:** Completed and published  
+**Status:** Implementation complete; v3.0.1 release preparation
 **License:** MIT
 
 ## Project Overview
@@ -22,7 +22,8 @@ The project evolved through three major versions:
 
 - **v1.0.0:** Modular Python evaluation engine with JSON-based test cases.
 - **v2.0.0:** Advanced command-line interface, function registry, validation, and reporting.
-- **v3.0.0:** Complete full-stack web application with an interactive editor, Docker-based execution, database persistence, and analytics.
+- **v3.0.0:** Full-stack web application with an interactive editor, Docker-based execution, database persistence, and analytics.
+- **v3.0.1:** Maintenance release preparation with CI verification and reproducible development tooling; no application functionality changes.
 
 ## Technical Architecture
 
@@ -67,7 +68,7 @@ Development included automated testing, integration testing, regression testing,
 - Successful TypeScript compilation and production build
 - Six professional application screenshots
 - Comprehensive technical documentation
-- Official versioned GitHub release under the MIT License
+- Existing v3.0.0 source tag and MIT License
 
 ## Development Approach
 
@@ -84,5 +85,5 @@ This project provided practical experience in Python backend development, REST A
 GitHub Repository:
 https://github.com/samansmd94/python-code-evaluator
 
-Official Release:
-https://github.com/samansmd94/python-code-evaluator/releases/tag/v3.0.0
+Repository tags:
+https://github.com/samansmd94/python-code-evaluator/tags

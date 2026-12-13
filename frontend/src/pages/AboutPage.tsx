@@ -16,7 +16,7 @@ export function AboutPage() {
         description="A local learning project for practicing Python and exploring backend, frontend, and testing workflows."
       />
       <section className="about-overview surface-card" aria-label="Project information">
-        <div className="about-version"><span>Version</span><strong>3.0.0</strong></div>
+        <div className="about-version"><span>Version</span><strong>3.0.1</strong></div>
         <h2>Built for local, single-user practice</h2>
         <p>
           The platform connects a Python exercise catalog to an editor, isolated evaluation runner,

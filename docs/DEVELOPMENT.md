@@ -1,6 +1,6 @@
 # Development guide
 
-These commands and notes are checked against the completed v3.0.0 implementation. The GitHub release has not been published. Python 3.14.7, Node.js 24.22.3, and pnpm 11.25.0 are the tested development versions recorded in `.python-version`, `.nvmrc`, and `frontend/package.json`. These pins describe the tested environment; they do not claim a broader compatibility range.
+These commands and notes are checked against the v3.0.1 maintenance release candidate. The release has not been published. Python 3.14.7, Node.js 24.22.3, and pnpm 11.25.0 are the tested development versions recorded in `.python-version`, `.nvmrc`, and `frontend/package.json`. These pins describe the tested environment; they do not claim a broader compatibility range.
 
 ## Setup
 

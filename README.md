@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/samansmd94/python-code-evaluator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/samansmd94/python-code-evaluator/actions/workflows/ci.yml?query=branch%3Amain)
 
-Python Code Evaluator v3.0.0 is a completed local, single-user application for practicing Python exercises and reviewing structured test results. It combines the trusted-function CLI with a browser-based exercise catalog, Docker-based submitted-code evaluation, saved reports, and database-backed analytics.
+Python Code Evaluator v3.0.1 is a maintenance release candidate for the completed local, single-user platform for practicing Python exercises and reviewing structured test results. It combines the trusted-function CLI with a browser-based exercise catalog, Docker-based submitted-code evaluation, saved reports, and database-backed analytics.
 
-> **Release status:** v3.0.0 implementation and local verification are complete. The GitHub release has not been published.
+> **Release status:** v3.0.1 is being prepared and has not been published. The existing v3.0.0 source tag is preserved; formal GitHub Release status could not be verified in this environment.
 
 ![Python Code Evaluator dashboard showing database-backed evaluation totals, activity trends, and exercise performance](docs/screenshots/01-dashboard.png)
 
@@ -242,7 +242,8 @@ For screenshot capture details and portfolio descriptions, see [Portfolio presen
 
 - **v1.0.0:** the original trusted local-function evaluator and pytest-based project, recorded by the `v1.0.0` tag.
 - **v2.0.0:** the trusted evaluator's registry-based CLI, stronger JSON validation, comparison options, reporting, and documentation, recorded by the `v2.0.0` tag.
-- **v3.0.0 (not yet released):** the completed full-stack platform with the FastAPI catalog, Docker-isolated submissions, durable reports and recovery, evaluation history, dashboard analytics, and React/TypeScript frontend.
+- **v3.0.0:** introduced the full-stack platform with the FastAPI catalog, Docker-isolated submissions, durable reports and recovery, evaluation history, dashboard analytics, and React/TypeScript frontend.
+- **v3.0.1 (unreleased):** maintenance update with continuous integration, pinned development tooling and Python constraints, and refreshed setup documentation; no application functionality changes.
 
 See [CHANGELOG.md](CHANGELOG.md) for the feature summary and [Development](docs/DEVELOPMENT.md) for contributor commands. Accessibility notes are in [frontend/ACCESSIBILITY.md](frontend/ACCESSIBILITY.md).
 

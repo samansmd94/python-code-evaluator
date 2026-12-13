@@ -44,7 +44,7 @@ def create_app(
 
     app = FastAPI(
         title="Python Code Evaluator API",
-        version="3.0.0",
+        version="3.0.1",
         description=(
             "Exercise catalog and Docker-isolated Python evaluation API. "
             "Untrusted source is never run in this application process."

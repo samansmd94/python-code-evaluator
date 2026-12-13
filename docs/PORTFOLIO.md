@@ -1,6 +1,6 @@
 # Portfolio presentation notes
 
-This page contains ready-to-adapt project descriptions and screenshot maintenance notes. The descriptions reflect the completed v3.0.0 implementation; the release has not been published.
+This page contains ready-to-adapt project descriptions and screenshot maintenance notes. The platform was introduced in v3.0.0 and its v3.0.1 maintenance release is being prepared; v3.0.1 has not been published.
 
 ## Project title
 
@@ -79,7 +79,7 @@ The backend keeps request validation, trusted test data, execution orchestration
 
 **Tools and skills:** Python, FastAPI, Pydantic, SQLAlchemy, Alembic, SQLite, Docker, React, TypeScript, Vite, Tailwind CSS, pytest, Vitest, REST API design, automated testing, data modeling, accessibility, and technical documentation.
 
-This is a local single-user portfolio project, not a public service or a production-grade hostile-code sandbox. The v3.0.0 release has not been published.
+This is a local single-user portfolio project, not a public service or a production-grade hostile-code sandbox. Version 3.0.1 is still in release preparation.
 
 ## Screenshot set
 
