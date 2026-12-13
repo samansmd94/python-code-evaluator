@@ -1,8 +1,10 @@
 # Python Code Evaluator
 
+[![CI](https://github.com/samansmd94/python-code-evaluator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/samansmd94/python-code-evaluator/actions/workflows/ci.yml?query=branch%3Amain)
+
 Python Code Evaluator v3.0.0 is a completed local, single-user application for practicing Python exercises and reviewing structured test results. It combines the trusted-function CLI with a browser-based exercise catalog, Docker-based submitted-code evaluation, saved reports, and database-backed analytics.
 
-> **Release status:** v3.0.0 implementation and local verification are complete. The GitHub release has not been published, and no v3.0.0 tag exists in the verified local repository state. Tags for v1.0.0 and v2.0.0 are present.
+> **Release status:** v3.0.0 implementation and local verification are complete. The GitHub release has not been published.
 
 ![Python Code Evaluator dashboard showing database-backed evaluation totals, activity trends, and exercise performance](docs/screenshots/01-dashboard.png)
 
@@ -64,10 +66,12 @@ The legacy CLI under `evaluator/` is a separate path. It calls only registered, 
 
 ### Prerequisites
 
-- Python 3.14.7 is the verified project baseline and matches the execution image's Python version. The repository does not declare a broader supported host-Python range.
-- Node.js and pnpm are needed for frontend development. The project does not pin a Node version or declare an `engines` range; the verified project baseline supplied for this release work used Node.js 24.22.3.
+- Python 3.14.7 is the tested development version and matches the execution image's Python version. `.python-version` records this project version; no broader host-Python compatibility range is claimed.
+- Node.js 24.22.3 and pnpm 11.25.0 are the tested frontend tool versions. `.nvmrc` and `frontend/package.json` record these versions; no broader Node.js range is claimed.
 - Docker Desktop or a compatible Docker Engine must be running to evaluate browser submissions.
 - Git.
+
+For frontend development, select the Node version from the repository root with `nvm install` and `nvm use` when using nvm. With another Node version manager, install the exact version in `.nvmrc`. Install the pinned pnpm version with `npm install --global pnpm@11.25.0`, then check `node --version` and `pnpm --version`.
 
 ### Install Python dependencies and prepare the database
 
@@ -79,7 +83,7 @@ cd python-code-evaluator
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -c requirements.lock
 alembic -c backend/alembic.ini upgrade head
 ```
 
@@ -188,7 +192,9 @@ pnpm test
 pnpm build
 ```
 
-The final local verification completed with **130 Python tests passed**, including **10 real Docker integration tests**, and **42 frontend tests passed** (172 total; zero failures and zero skips). TypeScript validation, the production frontend build, migration 0005 inspection, the legacy CLI smoke test, and 20 manual browser checks also passed. These results describe the verified local run, not a guarantee for other machines or future changes. The project does not currently include an automated CI workflow. A non-blocking Starlette/httpx deprecation warning remains.
+The final local verification baseline completed with **130 Python tests passed**, including **10 real Docker integration tests**, and **42 frontend tests passed** (172 total; zero failures and zero skips). TypeScript validation, the production frontend build, migration 0005 inspection, the legacy CLI smoke test, and 20 manual browser checks also passed. These are historical local results, not a guarantee for other machines or future changes. A non-blocking Starlette/httpx deprecation warning was reported.
+
+GitHub Actions runs the legacy/backend Python suite, real Docker integration tests, and frontend tests, TypeScript validation, and production build on pushes and pull requests to `main`, as well as manual dispatch. View current results from the [CI workflow](https://github.com/samansmd94/python-code-evaluator/actions/workflows/ci.yml). The Docker job fails if the daemon is unavailable or the opt-in integration tests are skipped. The Python `requirements.lock` constraints and frontend frozen lockfile hold dependency versions to the checked development environment. The baseline above is historical local verification; the badge reports hosted workflow status.
 
 ## Security and limits
 

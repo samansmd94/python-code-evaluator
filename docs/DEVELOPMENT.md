@@ -1,6 +1,6 @@
 # Development guide
 
-These commands and notes are checked against the completed v3.0.0 implementation. The release has not been published. The repository does not pin a host Python or Node version; Python 3.14.7 and Node.js 24.22.3 are the user-reported verified baseline for the project.
+These commands and notes are checked against the completed v3.0.0 implementation. The GitHub release has not been published. Python 3.14.7, Node.js 24.22.3, and pnpm 11.25.0 are the tested development versions recorded in `.python-version`, `.nvmrc`, and `frontend/package.json`. These pins describe the tested environment; they do not claim a broader compatibility range.
 
 ## Setup
 
@@ -9,14 +9,17 @@ From a fresh clone:
 ```bash
 git clone https://github.com/samansmd94/python-code-evaluator.git
 cd python-code-evaluator
+python3 --version  # use Python 3.14.7, recorded in .python-version
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -c requirements.lock
 alembic -c backend/alembic.ini upgrade head
 ```
 
-The legacy evaluator package itself uses only the Python standard library at runtime. Root `requirements.txt` contains backend and test dependencies (FastAPI, Uvicorn, SQLAlchemy, Alembic, HTTPX, and pytest).
+The legacy evaluator package itself uses only the Python standard library at runtime. Root `requirements.txt` contains the direct backend and test dependencies (FastAPI, Uvicorn, SQLAlchemy, Alembic, HTTPX, and pytest); `requirements.lock` constrains the full resolved Python environment to the versions in the verified development environment.
+
+For frontend work, use the Node version from `.nvmrc` (with nvm: `nvm install` then `nvm use`) and install the pinned pnpm version with `npm install --global pnpm@11.25.0`. Confirm the versions with `node --version` and `pnpm --version` before installing packages.
 
 ## Database and environment
 
@@ -61,7 +64,7 @@ pnpm build
 pnpm preview
 ```
 
-`pnpm build` runs `tsc -b` before Vite's production build. `pnpm test` runs Vitest. Use the repository's pnpm lockfile with `pnpm install --frozen-lockfile`; no `packageManager` or `engines` field currently pins the local tool version.
+`pnpm build` runs `tsc -b` before Vite's production build. `pnpm test` runs Vitest. `frontend/package.json` pins the package manager to pnpm 11.25.0 and records the tested Node.js version. Use the checked-in lockfile with `pnpm install --frozen-lockfile`.
 
 ## Tests
 
@@ -78,6 +81,8 @@ RUN_DOCKER_INTEGRATION=1 python -m pytest -q backend/tests/test_docker_integrati
 ```
 
 They require a running Docker daemon and the fixed image built with the exact tag above. If the opt-in variable is absent, pytest marks those tests skipped; do not interpret a skipped integration run as Docker verification.
+
+GitHub Actions runs three independent jobs on pushes to `main`, pull requests targeting `main`, and manual dispatch: the complete Python suite plus CLI smoke test, required Docker integration tests, and frontend tests plus TypeScript and production build. The Docker job checks daemon availability and fails if pytest reports any skipped integration cases. Workflow results are available under the repository's **Actions** tab; the README badge links to this workflow.
 
 Run the legacy CLI smoke example from the project root:
 
@@ -120,4 +125,4 @@ The backend expects `python-code-evaluator-execution:3.14.7-v2`, declared in `ba
 
 Read [the accessibility notes](../frontend/ACCESSIBILITY.md). They document selected contrast pairs and source-level checks, not full WCAG conformance. Monaco keyboard behavior and assistive-technology support still need manual browser and screen-reader review.
 
-The repository has no CI workflow in the current tree. Test counts in the README describe the supplied verification baseline and are not an automated CI status.
+The test counts in the README describe a historical local verification baseline; they are not a guarantee about future changes. The CI badge reflects the most recent hosted workflow for `main` and should be checked for the commit under review.

@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6.0.2
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements.lock
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt -c requirements.lock
+
+      - name: Run legacy and backend test suites
+        run: python -m pytest -q
+
+      - name: Run legacy CLI smoke test
+        run: python -m evaluator run --function greet --tests test_cases/greeting.json
+
+  docker-integration:
+    name: Docker integration verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6.0.2
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements.lock
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt -c requirements.lock
+
+      - name: Verify Docker daemon is available
+        run: docker info
+
+      - name: Build the configured execution image
+        run: >-
+          docker build -f backend/execution_image/Dockerfile
+          -t python-code-evaluator-execution:3.14.7-v2
+          backend/execution_image
+
+      - name: Run all Docker integration tests
+        env:
+          RUN_DOCKER_INTEGRATION: "1"
+        run: >-
+          python -m pytest -q
+          --junitxml=docker-integration-results.xml
+          backend/tests/test_docker_integration.py
+
+      - name: Fail if Docker integration tests were skipped
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("docker-integration-results.xml").getroot()
+          suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+          tests = sum(int(suite.attrib.get("tests", 0)) for suite in suites)
+          skipped = sum(int(suite.attrib.get("skipped", 0)) for suite in suites)
+          failures = sum(int(suite.attrib.get("failures", 0)) for suite in suites)
+          errors = sum(int(suite.attrib.get("errors", 0)) for suite in suites)
+
+          print(f"Docker integration tests: {tests} total, {skipped} skipped, {failures} failures, {errors} errors")
+          if tests == 0 or skipped or failures or errors:
+              raise SystemExit("Docker integration verification did not execute cleanly")
+          PY
+
+  frontend:
+    name: Frontend verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6.0.2
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 11.25.0
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run frontend tests
+        run: pnpm test
+
+      - name: Check TypeScript
+        run: pnpm exec tsc -b --pretty false
+
+      - name: Build production frontend
+        run: pnpm build

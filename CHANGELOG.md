@@ -14,6 +14,7 @@ Implementation and local verification are complete. The release has not been pub
 - Preserved the trusted-function CLI and its demonstration data separately from official web test cases.
 - Added backend and frontend tests and accessibility notes.
 - Adopted the MIT License for the project.
+- Added GitHub Actions verification for Python, frontend, and required real Docker integration tests, plus pinned tested Python, Node.js, pnpm, and Python dependency versions with updated setup instructions.
 
 ### Verified release checks
 
