@@ -1,33 +1,50 @@
-"""Request body limits for submission endpoints."""
+"""Per-route request byte limits enforced before JSON parsing."""
 
 import json
 
+from .custom_limits import (
+    MAX_CUSTOM_EVALUATION_BODY_BYTES,
+    MAX_FUNCTION_INSPECTION_BODY_BYTES,
+    MAX_IMPORTED_SUITE_BYTES,
+)
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 MAX_SUBMISSION_BODY_BYTES = 256 * 1024
+_LIMITED_POST_ROUTES = {
+    "/api/submissions": MAX_SUBMISSION_BODY_BYTES,
+    "/api/custom-evaluations/inspect": MAX_FUNCTION_INSPECTION_BODY_BYTES,
+    "/api/custom-evaluations/test-suites/validate": max(
+        MAX_IMPORTED_SUITE_BYTES, MAX_CUSTOM_EVALUATION_BODY_BYTES
+    ),
+    # Reserved budget for Phase 2D; this POST route is not exposed yet.
+    "/api/custom-evaluations": MAX_CUSTOM_EVALUATION_BODY_BYTES,
+}
 
 
 class SubmissionBodyLimitMiddleware:
-    """Bound submission request bytes before FastAPI parses JSON."""
+    """Bound selected request bodies while preserving unrelated endpoints."""
 
-    def __init__(
-        self, app: ASGIApp, max_bytes: int = MAX_SUBMISSION_BODY_BYTES
-    ) -> None:
+    def __init__(self, app: ASGIApp, max_bytes: int | None = None) -> None:
         self.app = app
         self.max_bytes = max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if not (
-            scope["type"] == "http"
-            and scope.get("method") == "POST"
-            and scope.get("path") == "/api/submissions"
+        route_limit = (
+            self.max_bytes
+            if self.max_bytes is not None
+            else _LIMITED_POST_ROUTES.get(scope.get("path", ""))
+        )
+        if (
+            scope["type"] != "http"
+            or scope.get("method") != "POST"
+            or route_limit is None
         ):
             await self.app(scope, receive, send)
             return
 
         content_length = _content_length(scope)
-        if content_length is not None and content_length > self.max_bytes:
-            await _send_too_large(send)
+        if content_length is not None and content_length > route_limit:
+            await _send_too_large(send, route_limit, scope.get("path", ""))
             return
 
         body = bytearray()
@@ -39,8 +56,8 @@ class SubmissionBodyLimitMiddleware:
                 continue
 
             chunk = message.get("body", b"")
-            if len(body) + len(chunk) > self.max_bytes:
-                await _send_too_large(send)
+            if len(body) + len(chunk) > route_limit:
+                await _send_too_large(send, route_limit, scope.get("path", ""))
                 return
             body.extend(chunk)
             if not message.get("more_body", False):
@@ -77,10 +94,25 @@ def _content_length(scope: Scope) -> int | None:
     return length if length >= 0 else None
 
 
-async def _send_too_large(send: Send) -> None:
-    body = json.dumps(
-        {"detail": "Submission request body exceeds the configured size limit."}
-    ).encode("utf-8")
+async def _send_too_large(send: Send, max_bytes: int, path: str = "") -> None:
+    # Custom endpoints use stable machine-readable errors; preserve the
+    # historical official submission response shape.
+    message = (
+        "Request body exceeds the configured size limit "
+        f"({max_bytes} bytes)."
+    )
+    if path.startswith("/api/custom-evaluations"):
+        code = (
+            "source_too_large"
+            if path == "/api/custom-evaluations/inspect"
+            else "test_suite_too_large"
+            if path == "/api/custom-evaluations/test-suites/validate"
+            else "request_too_large"
+        )
+        detail: str | dict[str, str] = {"code": code, "message": message}
+    else:
+        detail = message
+    body = json.dumps({"detail": detail}).encode("utf-8")
     await send(
         {
             "type": "http.response.start",

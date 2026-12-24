@@ -38,7 +38,11 @@ class StubRunner:
             CaseExecution(
                 case_number=case.case_number,
                 status=self.statuses.get(case.case_number, "returned"),
-                actual=self.actual_values.get(case.case_number, 0),
+                actual=(
+                    self.actual_values.get(case.case_number, 0)
+                    if self.statuses.get(case.case_number, "returned") == "returned"
+                    else None
+                ),
                 duration_ms=4,
             )
             for case in test_cases

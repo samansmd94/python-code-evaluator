@@ -1,6 +1,10 @@
 # Security and execution limits
 
-Submitted source is untrusted. This project routes browser submissions through a fixed Docker runner; it does not execute them in the FastAPI process and has no in-process fallback when Docker is missing.
+The intended user is the local owner evaluating their own Python source.
+Accidental bugs, runaway computations and unexpected outputs remain possible.
+The browser evaluation path uses a fixed Docker runner and has no in-process
+fallback when Docker is missing. Treat code from unknown sources as outside
+the supported scope.
 
 ## Request and execution flow
 
@@ -34,7 +38,22 @@ The backend response avoids exposing Docker CLI output, environment data, host p
 - A lease expiry identifies an overdue evaluation, not proof its original process has ended. Recovery marks it interrupted and never reruns code, but a late original process can still exist until its process/container ends. Conditional owner/status updates prevent it from replacing an already recovered report.
 - The 120-second lease is calibrated for the current bounded runner and local workload. Host suspension or future runtime changes can make it too short.
 - Docker daemon and database failures can still interrupt a request or leave an evaluation marked running until its lease expires and recovery runs.
-- A public service for hostile code would need a separately managed isolation service, stronger process and tenant separation, resource monitoring, hardened host configuration, operational recovery, and an independent security review. This repository does not claim production-grade hostile-code isolation.
+- Public service and multi-user deployment are outside the current release scope. They would require a separate security design and review.
 - The legacy CLI executes registered functions in-process. It is only for trusted project code and is not covered by the Docker restrictions.
 
 Do not expose the local API to the public internet or use it as a multi-user code execution service without a separate security design and review.
+
+## Custom evaluation preparation
+
+Custom source inspection and suite validation do not execute code. Inspection
+limits AST complexity, and JSON validation rejects duplicate keys, excessive
+depth and oversized values. Source is limited to 32 KiB of UTF-8. Raw suite
+documents and canonical snapshots are each limited to 256 KiB. Original filenames
+are metadata only and are never opened as paths.
+
+The custom lifecycle stores snapshots and recovers expired leases without
+rerunning source. Its orchestration tests use trusted mocked outcomes. No custom
+submission endpoint or production execution adapter is enabled. The existing
+v2 image does not implement the complete custom keyword-argument contract.
+Independent review and real compatibility tests are required before enabling it.
+See [release readiness](RELEASE_READINESS.md).

@@ -38,6 +38,11 @@ jobs:
       - name: Run legacy and backend test suites
         run: python -m pytest -q
 
+      - name: Check development launcher
+        run: |
+          bash -n start.sh
+          test -x start.sh
+
       - name: Run legacy CLI smoke test
         run: python -m evaluator run --function greet --tests test_cases/greeting.json
 

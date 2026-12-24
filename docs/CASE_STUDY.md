@@ -3,7 +3,7 @@
 **Version:** 3.0.1
 **Project type:** Independent, AI-assisted software development project  
 **Role:** Python Backend & Full-Stack Developer  
-**Status:** Implementation complete; v3.0.1 release preparation
+**Status:** v3.0.1 stable baseline; v4.0.0 proposed
 **License:** MIT
 
 ## Project Overview
@@ -23,7 +23,8 @@ The project evolved through three major versions:
 - **v1.0.0:** Modular Python evaluation engine with JSON-based test cases.
 - **v2.0.0:** Advanced command-line interface, function registry, validation, and reporting.
 - **v3.0.0:** Full-stack web application with an interactive editor, Docker-based execution, database persistence, and analytics.
-- **v3.0.1:** Maintenance release preparation with CI verification and reproducible development tooling; no application functionality changes.
+- **v3.0.1:** Maintenance update with CI verification and reproducible development tooling.
+- **v4.0.0 (proposed):** Custom evaluation preparation, unified analytics and history, and a development launcher. Custom execution remains unavailable.
 
 ## Technical Architecture
 

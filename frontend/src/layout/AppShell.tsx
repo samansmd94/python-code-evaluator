@@ -4,6 +4,7 @@ import {
   BookOpenCheck,
   ChevronRight,
   Code2,
+  Braces,
   LayoutDashboard,
   Menu,
   Info,
@@ -14,12 +15,14 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 const navigation = [
   { label: "Dashboard", to: "/", icon: LayoutDashboard, end: true },
   { label: "Exercises", to: "/exercises", icon: BookOpenCheck },
+  { label: "Custom Evaluator", to: "/custom-evaluator", icon: Braces },
   { label: "Evaluation History", to: "/history", icon: Activity },
   { label: "About", to: "/about", icon: Info },
 ];
 
 function currentSection(pathname: string): string {
   if (pathname.startsWith("/exercises")) return "Exercises";
+  if (pathname.startsWith("/custom-evaluator")) return "Custom Evaluator";
   if (pathname.startsWith("/history")) return "Evaluation History";
   if (pathname.startsWith("/settings") || pathname.startsWith("/about")) return "About";
   return "Dashboard";

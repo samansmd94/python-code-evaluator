@@ -8,7 +8,16 @@ from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session
 
 from backend.app.database import create_database_engine, create_session_factory
-from backend.app.models import EvaluationRun, Exercise, Submission, TestCase, TestResult, TestSuite
+from backend.app.models import (
+    Base,
+    CustomEvaluation,
+    EvaluationRun,
+    Exercise,
+    Submission,
+    TestCase,
+    TestResult,
+    TestSuite,
+)
 from backend.app.seed import seed_initial_data
 from .conftest import ALEMBIC_CONFIG
 
@@ -23,6 +32,8 @@ def test_initial_migration_creates_and_drops_catalog_tables(database_url, monkey
     try:
         assert set(inspect(engine).get_table_names()) == {
             "alembic_version",
+            "custom_evaluations",
+            "custom_test_results",
             "evaluation_runs",
             "exercises",
             "submissions",
@@ -30,6 +41,212 @@ def test_initial_migration_creates_and_drops_catalog_tables(database_url, monkey
             "test_results",
             "test_suites",
         }
+    finally:
+        engine.dispose()
+
+
+def test_custom_evaluation_migration_preserves_official_records_on_downgrade(
+    database_url, monkeypatch
+):
+    """Revision 0006 is additive and its downgrade only removes custom data."""
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    config = Config(str(ALEMBIC_CONFIG))
+    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
+    command.upgrade(config, "0005_durable_evaluation_lifecycle")
+
+    engine = create_database_engine(database_url)
+    factory = create_session_factory(engine)
+    try:
+        with factory() as session:
+            seed_initial_data(session)
+            exercise = session.scalar(select(Exercise).where(Exercise.slug == "addition"))
+            suite = session.scalar(
+                select(TestSuite).where(TestSuite.slug == "addition-default-v1")
+            )
+            submission = Submission(
+                exercise_id=exercise.id,
+                test_suite_id=suite.id,
+                source_code="def add(a, b): return a + b",
+            )
+            session.add(submission)
+            session.flush()
+            run = EvaluationRun(
+                submission_id=submission.id,
+                status="completed",
+                total_tests=1,
+                passed_tests=1,
+                failed_tests=0,
+                error_tests=0,
+                success_rate=100.0,
+                duration_ms=4,
+            )
+            session.add(run)
+            session.flush()
+            session.add(
+                TestResult(
+                    evaluation_run_id=run.id,
+                    test_case_id=None,
+                    case_number=1,
+                    input_data=[2, 3],
+                    expected_output=5,
+                    actual_output=5,
+                    status="passed",
+                    duration_ms=2,
+                )
+            )
+            session.commit()
+            official_ids = (exercise.id, suite.id, submission.id, run.id)
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "head")
+    engine = create_database_engine(database_url)
+    factory = create_session_factory(engine)
+    try:
+        inspector = inspect(engine)
+        assert {"custom_evaluations", "custom_test_results"}.issubset(
+            inspector.get_table_names()
+        )
+        assert "uq_custom_evaluations_single_running" in {
+            index["name"] for index in inspector.get_indexes("custom_evaluations")
+        }
+        assert "uq_custom_test_result_case_index" in {
+            constraint["name"]
+            for constraint in inspector.get_unique_constraints("custom_test_results")
+        }
+        with factory() as session:
+            custom = CustomEvaluation(
+                name="Migration fixture",
+                source_code="def f(): return None",
+                function_name="f",
+                function_signature="f()",
+                comparison_mode="exact",
+                tolerance=None,
+                test_cases_snapshot=[
+                    {"name": "null", "args": [], "kwargs": {}, "expected": None}
+                ],
+                planned_test_count=1,
+                status="running",
+                execution_owner="migration-test-owner",
+                lease_expires_at=datetime.now(timezone.utc) + timedelta(minutes=2),
+                total_tests=0,
+                passed_tests=0,
+                failed_tests=0,
+                error_tests=0,
+                success_rate=None,
+                duration_ms=0,
+            )
+            session.add(custom)
+            session.commit()
+            custom_id = custom.id
+        with engine.connect() as connection:
+            assert connection.execute(
+                text("SELECT version_num FROM alembic_version")
+            ).scalar_one() == "0006_custom_evaluations"
+            assert connection.execute(
+                text("SELECT COUNT(*) FROM exercises WHERE id = :id"),
+                {"id": official_ids[0]},
+            ).scalar_one() == 1
+            assert connection.execute(
+                text("SELECT source_code FROM submissions WHERE id = :id"),
+                {"id": official_ids[2]},
+            ).scalar_one() == "def add(a, b): return a + b"
+            assert connection.execute(
+                text("SELECT status FROM evaluation_runs WHERE id = :id"),
+                {"id": official_ids[3]},
+            ).scalar_one() == "completed"
+            assert connection.execute(
+                text(
+                    "SELECT actual_output FROM test_results "
+                    "WHERE evaluation_run_id = :id"
+                ),
+                {"id": official_ids[3]},
+            ).scalar_one() == 5
+            assert connection.execute(
+                text("SELECT COUNT(*) FROM custom_evaluations WHERE id = :id"),
+                {"id": custom_id},
+            ).scalar_one() == 1
+    finally:
+        engine.dispose()
+
+    command.downgrade(config, "0005_durable_evaluation_lifecycle")
+    engine = create_database_engine(database_url)
+    try:
+        assert not {"custom_evaluations", "custom_test_results"}.intersection(
+            inspect(engine).get_table_names()
+        )
+        with engine.connect() as connection:
+            assert connection.execute(
+                text("SELECT version_num FROM alembic_version")
+            ).scalar_one() == "0005_durable_evaluation_lifecycle"
+            assert connection.execute(
+                text("SELECT COUNT(*) FROM submissions WHERE id = :id"),
+                {"id": official_ids[2]},
+            ).scalar_one() == 1
+            assert connection.execute(
+                text("SELECT status FROM evaluation_runs WHERE id = :id"),
+                {"id": official_ids[3]},
+            ).scalar_one() == "completed"
+            assert connection.execute(
+                text(
+                    "SELECT actual_output FROM test_results "
+                    "WHERE evaluation_run_id = :id"
+                ),
+                {"id": official_ids[3]},
+            ).scalar_one() == 5
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "head")
+    engine = create_database_engine(database_url)
+    try:
+        assert {"custom_evaluations", "custom_test_results"}.issubset(
+            inspect(engine).get_table_names()
+        )
+        with engine.connect() as connection:
+            assert connection.execute(
+                text("SELECT status FROM evaluation_runs WHERE id = :id"),
+                {"id": official_ids[3]},
+            ).scalar_one() == "completed"
+    finally:
+        engine.dispose()
+
+
+def test_custom_model_metadata_matches_migration_schema(migrated_database):
+    engine = create_database_engine(migrated_database)
+    try:
+        inspector = inspect(engine)
+        assert set(Base.metadata.tables).issubset(inspector.get_table_names())
+        for table_name in ("custom_evaluations", "custom_test_results"):
+            table = Base.metadata.tables[table_name]
+            assert {column.name for column in table.columns} == {
+                column["name"] for column in inspector.get_columns(table_name)
+            }
+            model_checks = {
+                constraint.name
+                for constraint in table.constraints
+                if constraint.__class__.__name__ == "CheckConstraint"
+            }
+            database_checks = {
+                constraint["name"]
+                for constraint in inspector.get_check_constraints(table_name)
+            }
+            assert model_checks == database_checks
+            model_indexes = {index.name for index in table.indexes}
+            database_indexes = {
+                index["name"] for index in inspector.get_indexes(table_name)
+            }
+            assert model_indexes == database_indexes
+            model_unique = {
+                constraint.name
+                for constraint in table.constraints
+                if constraint.__class__.__name__ == "UniqueConstraint"
+            }
+            database_unique = {
+                constraint["name"]
+                for constraint in inspector.get_unique_constraints(table_name)
+            }
+            assert model_unique == database_unique
     finally:
         engine.dispose()
 

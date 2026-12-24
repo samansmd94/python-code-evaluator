@@ -2,6 +2,16 @@
 
 This file summarizes changes evidenced by the repository's tagged history and current implementation. No release dates are stated because no dates have been verified here.
 
+## v4.0.0 — Proposed
+
+- Added static Python function inspection and custom test-suite preparation, including versioned and legacy JSON import and validated export.
+- Added durable custom evaluation snapshots, lifecycle recovery, and saved report retrieval. Custom execution remains disabled pending independent security review and execution compatibility verification.
+- Added unified official/custom history, filtering, and dashboard analytics.
+- Added a local development launcher with readiness checks and managed shutdown.
+- Shared overlapping dashboard and catalog reads during React remounts.
+
+The proposed release requires owner approval. No v4.0.0 release or tag is implied.
+
 ## v3.0.1 — Unreleased
 
 Maintenance release preparation; no application functionality changes. No release date is stated.

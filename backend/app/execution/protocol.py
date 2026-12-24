@@ -2,7 +2,7 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class CaseInput(BaseModel):
@@ -30,6 +30,14 @@ class CaseExecution(BaseModel):
     ]
     actual: Any = None
     duration_ms: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def validate_actual_presence(self) -> "CaseExecution":
+        if self.status == "returned" and "actual" not in self.model_fields_set:
+            raise ValueError("returned outcomes must include actual, even when null")
+        if self.status != "returned" and self.actual is not None:
+            raise ValueError("non-returned outcomes cannot include an actual value")
+        return self
 
 
 class WorkerResponse(BaseModel):

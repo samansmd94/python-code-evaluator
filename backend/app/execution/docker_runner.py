@@ -115,6 +115,7 @@ class DockerRunner:
             except ContainerCleanupError:
                 if execution_error is None:
                     raise
+                logger.warning("Container cleanup unconfirmed after execution failure")
 
     def _validate_payload(
         self,

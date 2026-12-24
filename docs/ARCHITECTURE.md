@@ -1,6 +1,21 @@
 # Architecture
 
-This document describes the full-stack application introduced in v3.0.0 and maintained in the v3.0.1 release candidate. The v3.0.1 release has not been published. The application is local and single-user, not a multi-tenant service.
+The application is local and single-user. The proposed v4.0.0 work adds custom preparation and durable custom records alongside the official evaluation path. Custom source execution remains disconnected.
+
+## Custom evaluation and unified views
+
+The Custom Evaluator uses static inspection and raw JSON validation endpoints.
+Versioned suites contain ordered arguments, keyword arguments, expected values,
+and comparison settings. Legacy positional suites require supplied metadata.
+The custom lifecycle service persists independent snapshots in custom tables,
+uses a single-running partial unique index and owner/lease conditional updates,
+and can recover expired records without executing code. The orchestration service
+has been verified with trusted mocked outcomes. No custom submission endpoint
+or production execution adapter is registered.
+
+Unified history and analytics project safe summaries from official and custom
+tables using kind-scoped IDs. See [unified analytics](MILESTONE_3_UNIFIED_ANALYTICS.md)
+for UTC windows, status counts and weighted pass-rate definitions.
 
 ## Repository map
 

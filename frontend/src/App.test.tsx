@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { EvaluationResultPanel } from "./components/EvaluationResultPanel";
 import type {
-  EvaluationHistoryPage,
   EvaluationReport,
   Exercise,
-  DashboardAnalyticsResponse,
+  UnifiedDashboard,
+  UnifiedHistoryPage,
+  UnifiedEvaluation,
+  CustomSourceInspection,
+  CustomTestSuite,
+  CustomEvaluationReport,
   TestCase,
   TestSuite,
 } from "./types/api";
@@ -46,9 +50,12 @@ vi.mock("./api/client", () => ({
   getTestCases: vi.fn(),
   createSubmission: vi.fn(),
   getEvaluation: vi.fn(),
-  getEvaluationHistory: vi.fn(),
+  getUnifiedHistory: vi.fn(),
   getTestSuite: vi.fn(),
-  getDashboardAnalytics: vi.fn(),
+  getUnifiedDashboard: vi.fn(),
+  inspectCustomSource: vi.fn(),
+  validateCustomTestSuite: vi.fn(),
+  getCustomEvaluation: vi.fn(),
 }));
 
 import {
@@ -60,9 +67,12 @@ import {
   getTestSuites,
   createSubmission,
   getEvaluation,
-  getEvaluationHistory,
+  getUnifiedHistory,
   getTestSuite,
-  getDashboardAnalytics,
+  getUnifiedDashboard,
+  inspectCustomSource,
+  validateCustomTestSuite,
+  getCustomEvaluation,
 } from "./api/client";
 import { App } from "./App";
 import { ExerciseEditorPanel } from "./components/ExerciseEditorPanel";
@@ -155,23 +165,26 @@ function evaluationReport(overrides: Partial<EvaluationReport> = {}): Evaluation
 }
 
 function historyPage(
-  items: EvaluationHistoryPage["items"] = [],
+  items: UnifiedHistoryPage["items"] = [],
   total = items.length,
   offset = 0,
-): EvaluationHistoryPage {
+): UnifiedHistoryPage {
   return { items, total, limit: 20, offset };
 }
 
-const historyItem: EvaluationHistoryPage["items"][number] = {
+const historyItem: UnifiedEvaluation = {
   id: 15,
+  kind: "official",
+  name: "Add Two Numbers",
+  function_name: "add",
   exercise_slug: "addition",
-  exercise_title: "Add Two Numbers",
-  test_suite_slug: "addition-default-v1",
   test_suite_name: "Addition Test Suite",
   created_at: "2026-01-01T12:30:00Z",
+  completed_at: null,
   status: "completed",
   passed_tests: 3,
   failed_tests: 1,
+  error_tests: 0,
   total_tests: 4,
   success_rate: 75,
   duration_ms: 44,
@@ -245,66 +258,93 @@ function mockViewport(isMobile: boolean) {
   };
 }
 
-function dashboardData(range: "7d" | "30d" = "7d"): DashboardAnalyticsResponse {
+function dashboardData(range: "7d" | "30d" = "7d"): UnifiedDashboard {
   const days = range === "7d" ? 7 : 30;
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
-  const todayIso = today.toISOString().slice(0, 10);
+  const metrics = {
+    total_evaluations: 12, official_evaluations: 12, custom_evaluations: 0,
+    completed_evaluations: 9, running_evaluations: 1, interrupted_evaluations: 0,
+    terminal_failure_evaluations: 2, evaluations_with_failed_tests: 3,
+    evaluations_with_errors: 2, cases_with_recorded_outcomes: 40,
+    passed_tests: 32, failed_tests: 5, error_tests: 3, overall_test_pass_rate: 80,
+  };
+  const empty = { ...metrics, total_evaluations: 0, official_evaluations: 0,
+    completed_evaluations: 0, running_evaluations: 0, terminal_failure_evaluations: 0,
+    evaluations_with_failed_tests: 0, evaluations_with_errors: 0, cases_with_recorded_outcomes: 0,
+    passed_tests: 0, failed_tests: 0, error_tests: 0, overall_test_pass_rate: null };
   return {
-    range: { days, start_date: todayIso, end_date: todayIso, timezone: "UTC" },
-    overview: {
-      total_evaluations: 12,
-      completed_evaluations: 9,
-      evaluations_with_failed_tests: 3,
-      evaluations_with_errors: 2,
-      cases_with_recorded_outcomes: 40,
-      passed_tests: 32,
-      failed_tests: 5,
-      error_tests: 3,
-      overall_test_pass_rate: 80,
-    },
+    range: { days, start_date: today.toISOString().slice(0, 10), end_date: today.toISOString().slice(0, 10), timezone: "UTC" },
+    kind: "all", overview: metrics,
     activity: Array.from({ length: days }, (_, index) => ({
       date: new Date(today.getTime() - (days - index - 1) * 86_400_000).toISOString().slice(0, 10),
-      evaluations: index === days - 1 ? 2 : 0,
-      passed_tests: index === days - 1 ? 3 : 0,
-      failed_tests: index === days - 1 ? 1 : 0,
-      error_tests: index === days - 1 ? 1 : 0,
+      evaluations: index === days - 1 ? 2 : 0, passed_tests: index === days - 1 ? 3 : 0,
+      failed_tests: index === days - 1 ? 1 : 0, error_tests: index === days - 1 ? 1 : 0,
     })),
-    exercise_breakdown: [{
-      exercise_slug: "addition",
-      exercise_title: "Add Two Numbers",
-      evaluations: 4,
-      cases_with_recorded_outcomes: 12,
-      passed_tests: 9,
-      failed_tests: 2,
-      error_tests: 1,
-      pass_rate: 75,
-    }, {
-      exercise_slug: "division",
-      exercise_title: "Divide Two Numbers",
-      evaluations: 1,
-      cases_with_recorded_outcomes: 0,
-      passed_tests: 0,
-      failed_tests: 0,
-      error_tests: 0,
-      pass_rate: null,
-    }],
-    recent_evaluations: [{
-      id: 42,
-      exercise_slug: "addition",
-      exercise_title: "Add Two Numbers",
-      test_suite_slug: "addition-default-v1",
-      test_suite_name: "Addition Test Suite",
-      created_at: "2026-11-28T12:00:00Z",
-      status: "completed",
-      cases_with_recorded_outcomes: 4,
-      passed_tests: 3,
-      failed_tests: 1,
-      error_tests: 0,
-      success_rate: 75,
-      duration_ms: 100,
-    }],
+    kind_breakdown: [{ kind: "official", metrics }, { kind: "custom", metrics: empty }],
+    recent_evaluations: [{ ...historyItem, id: 42, created_at: "2026-11-28T12:00:00Z" }],
   };
+}
+
+function customInspection(overrides: Partial<CustomSourceInspection> = {}): CustomSourceInspection {
+  return {
+    syntax_valid: true,
+    bom_removed: false,
+    functions: [
+      { name: "multiply", signature: "multiply(a, b)", parameters: [
+        { name: "a", kind: "positional_or_keyword", annotation: null, default_expression: null },
+        { name: "b", kind: "positional_or_keyword", annotation: null, default_expression: null },
+      ], ambiguous: false },
+      { name: "scale", signature: "scale(value, *, factor=2)", parameters: [
+        { name: "value", kind: "positional_or_keyword", annotation: null, default_expression: null },
+        { name: "factor", kind: "keyword_only", annotation: null, default_expression: "2" },
+      ], ambiguous: false },
+    ],
+    unsupported_targets: [{ name: "Helper", reason: "class_method" }],
+    diagnostic: null,
+    ...overrides,
+  };
+}
+
+function customReport(): CustomEvaluationReport {
+  return {
+    id: 8,
+    kind: "custom",
+    name: "Saved custom run",
+    original_filename: "solution.py",
+    source_code: "def multiply(a, b): return a * b",
+    function_name: "multiply",
+    function_signature: "multiply(a, b)",
+    comparison_mode: "exact",
+    tolerance: null,
+    test_cases_snapshot: [
+      { name: "null output", args: [], kwargs: {}, expected: null },
+      { name: "error", args: [1], kwargs: {}, expected: 2 },
+    ],
+    planned_test_count: 2,
+    status: "completed",
+    total_tests: 2,
+    passed_tests: 1,
+    failed_tests: 0,
+    error_tests: 1,
+    success_rate: 50,
+    duration_ms: 12,
+    failure_message: null,
+    created_at: "2026-12-01T10:00:00Z",
+    completed_at: "2026-12-01T10:00:00Z",
+    test_results: [
+      { id: 1, case_index: 1, case_name: "null output", args_snapshot: [], kwargs_snapshot: {}, expected_output: null, actual_output: null, status: "passed", error_message: null, duration_ms: 2 },
+      { id: 2, case_index: 2, case_name: "error", args_snapshot: [1], kwargs_snapshot: {}, expected_output: 2, actual_output: null, status: "runtime_error", error_message: "Execution failed.", duration_ms: 1 },
+    ],
+  };
+}
+
+function fileWithText(name: string, text: string, type: string): File {
+  const file = new File([text], name, { type });
+  Object.defineProperty(file, "arrayBuffer", {
+    value: async () => new TextEncoder().encode(text).buffer,
+  });
+  return file;
 }
 
 describe("frontend foundation", () => {
@@ -318,30 +358,34 @@ describe("frontend foundation", () => {
     vi.mocked(getTestCases).mockResolvedValue([]);
     vi.mocked(createSubmission).mockResolvedValue(evaluationReport());
     vi.mocked(getEvaluation).mockResolvedValue(evaluationReport());
-    vi.mocked(getEvaluationHistory).mockResolvedValue(historyPage());
+    vi.mocked(getUnifiedHistory).mockResolvedValue(historyPage());
     vi.mocked(getTestSuite).mockResolvedValue(suite);
-    vi.mocked(getDashboardAnalytics).mockResolvedValue(dashboardData());
+    vi.mocked(getUnifiedDashboard).mockResolvedValue(dashboardData());
+    vi.mocked(inspectCustomSource).mockResolvedValue(customInspection());
+    vi.mocked(validateCustomTestSuite).mockImplementation(async (raw) => JSON.parse(raw) as CustomTestSuite);
+    vi.mocked(getCustomEvaluation).mockResolvedValue(customReport());
   });
 
   afterEach(() => cleanup());
 
-  it("shows actual analytics values, case outcomes, exercise breakdown, and report links", async () => {
+  it("shows actual analytics values, case outcomes, type breakdown, and report links", async () => {
     vi.mocked(getExercises).mockResolvedValue([exercise]);
     renderApp();
 
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
     expect(await screen.findByRole("article", { name: "Total evaluations: 12" })).toBeInTheDocument();
     expect(screen.getByRole("article", { name: "Completed evaluations: 9" })).toBeInTheDocument();
-    expect(screen.getByText("80.0%")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Most evaluated" })).toBeInTheDocument();
-    expect(screen.getByText("4 runs")).toBeInTheDocument();
+    expect(within(screen.getByRole("article", { name: "Overall test pass rate: 80.0%" })).getByText("80.0%")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Performance breakdown" })).toBeInTheDocument();
+    expect(screen.getByText("12 runs")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Evaluation activity" })).toBeInTheDocument();
-    expect(screen.getByText("3 passed")).toBeInTheDocument();
-    expect(screen.getByText("1 failed")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "View report for Add Two Numbers, evaluation 42" }))
+    const recent = within(screen.getByRole("region", { name: "Recent evaluations" }));
+    expect(recent.getByText("3 passed")).toBeInTheDocument();
+    expect(recent.getByText("1 failed")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View official report for Add Two Numbers, evaluation 42" }))
       .toHaveAttribute("href", "/history/42");
     expect(getExercises).toHaveBeenCalledOnce();
-    expect(getDashboardAnalytics).toHaveBeenCalledWith("7d");
+    expect(getUnifiedDashboard).toHaveBeenCalledWith("7d", "all");
   });
 
   it("provides daily chart values in an accessible table", async () => {
@@ -355,28 +399,61 @@ describe("frontend foundation", () => {
     expect(within(table).getByRole("cell", { name: "3" })).toBeInTheDocument();
   });
 
+  it("requests the selected dashboard type and shows an empty custom period", async () => {
+    const empty = dashboardData();
+    empty.kind = "custom";
+    empty.overview = { ...empty.kind_breakdown[1].metrics };
+    empty.activity = empty.activity.map((day) => ({ ...day, evaluations: 0, passed_tests: 0, failed_tests: 0, error_tests: 0 }));
+    empty.recent_evaluations = [];
+    vi.mocked(getUnifiedDashboard).mockImplementation(async (_range, kind) => kind === "custom" ? empty : dashboardData());
+    const user = userEvent.setup();
+    renderApp();
+    await screen.findByRole("article", { name: "Total evaluations: 12" });
+    await user.click(screen.getByRole("button", { name: "Custom" }));
+    expect(await screen.findByText("No custom evaluations are recorded in this period.")).toBeInTheDocument();
+    expect(getUnifiedDashboard).toHaveBeenLastCalledWith("7d", "custom");
+    expect(screen.getByRole("button", { name: "Custom" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("link", { name: /Open Custom Evaluator/ })).toHaveAttribute("href", "/custom-evaluator");
+  });
+
+  it("opens the custom report when official and custom IDs overlap", async () => {
+    vi.mocked(getUnifiedHistory).mockResolvedValue(historyPage([
+      historyItem,
+      { ...historyItem, kind: "custom", name: "Saved custom run", function_name: "multiply", exercise_slug: null, test_suite_name: null },
+    ]));
+    const user = userEvent.setup();
+    renderApp("/history");
+    const customLink = await screen.findByRole("link", { name: /View custom report for Saved custom run/ });
+    expect(screen.getByRole("link", { name: /View official report for Add Two Numbers/ })).toHaveAttribute("href", "/history/15");
+    expect(customLink).toHaveAttribute("href", "/history/custom/15");
+    await user.click(customLink);
+    expect(await screen.findByRole("region", { name: "Custom evaluation report" })).toBeInTheDocument();
+    expect(getCustomEvaluation).toHaveBeenCalledWith(15);
+    expect(getEvaluation).not.toHaveBeenCalled();
+  });
+
   it("announces dashboard loading politely and errors as alerts", async () => {
-    vi.mocked(getDashboardAnalytics).mockRejectedValue(new Error("Backend offline"));
+    vi.mocked(getUnifiedDashboard).mockRejectedValue(new Error("Backend offline"));
     renderApp();
     const alert = await screen.findByRole("alert");
     expect(alert).not.toHaveAttribute("aria-live");
     expect(alert).toHaveTextContent("Dashboard analytics could not be loaded.");
 
     cleanup();
-    let resolveAnalytics!: (value: DashboardAnalyticsResponse) => void;
-    vi.mocked(getDashboardAnalytics).mockReturnValue(new Promise((resolve) => { resolveAnalytics = resolve; }));
+    let resolveAnalytics!: (value: UnifiedDashboard) => void;
+    vi.mocked(getUnifiedDashboard).mockReturnValue(new Promise((resolve) => { resolveAnalytics = resolve; }));
     renderApp();
     expect(screen.getByRole("status")).not.toHaveAttribute("aria-live");
     resolveAnalytics(dashboardData());
   });
 
   it("reloads dashboard data when the date range changes", async () => {
-    vi.mocked(getDashboardAnalytics).mockImplementation(async (range = "7d") => dashboardData(range));
+    vi.mocked(getUnifiedDashboard).mockImplementation(async (range = "7d") => dashboardData(range));
     const user = userEvent.setup();
     renderApp();
     await screen.findByRole("article", { name: "Total evaluations: 12" });
     await user.selectOptions(screen.getByRole("combobox", { name: "Dashboard activity date range" }), "30d");
-    await waitFor(() => expect(getDashboardAnalytics).toHaveBeenLastCalledWith("30d"));
+    await waitFor(() => expect(getUnifiedDashboard).toHaveBeenLastCalledWith("30d", "all"));
     expect(await screen.findByText("Last 30 days · UTC")).toBeInTheDocument();
   });
 
@@ -385,9 +462,9 @@ describe("frontend foundation", () => {
     empty.overview.total_evaluations = 0;
     empty.overview.overall_test_pass_rate = null;
     empty.activity = empty.activity.map((day) => ({ ...day, evaluations: 0, passed_tests: 0, failed_tests: 0, error_tests: 0 }));
-    empty.exercise_breakdown = [{ ...empty.exercise_breakdown[1], evaluations: 0 }];
+    empty.kind_breakdown = empty.kind_breakdown.map((item) => ({ ...item, metrics: { ...empty.overview, overall_test_pass_rate: null } }));
     empty.recent_evaluations = [];
-    vi.mocked(getDashboardAnalytics).mockResolvedValue(empty);
+    vi.mocked(getUnifiedDashboard).mockResolvedValue(empty);
     renderApp();
     expect(await screen.findByText(/No evaluations are recorded yet/)).toBeInTheDocument();
     expect(screen.getByRole("article", { name: "Overall test pass rate: N/A" })).toBeInTheDocument();
@@ -397,15 +474,15 @@ describe("frontend foundation", () => {
   });
 
   it("shows dashboard loading and API error states", async () => {
-    vi.mocked(getDashboardAnalytics).mockRejectedValue(new Error("Network unavailable"));
+    vi.mocked(getUnifiedDashboard).mockRejectedValue(new Error("Network unavailable"));
     renderApp();
     expect(await screen.findByText("Dashboard unavailable")).toBeInTheDocument();
     expect(screen.getByText("Dashboard analytics could not be loaded.")).toBeInTheDocument();
   });
 
   it("keeps a clear loading state until analytics are returned", async () => {
-    let finishRequest: (data: DashboardAnalyticsResponse) => void = () => undefined;
-    vi.mocked(getDashboardAnalytics).mockReturnValue(
+    let finishRequest: (data: UnifiedDashboard) => void = () => undefined;
+    vi.mocked(getUnifiedDashboard).mockReturnValue(
       new Promise((resolve) => { finishRequest = resolve; }),
     );
     renderApp();
@@ -685,39 +762,41 @@ describe("frontend foundation", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Starter code unavailable");
   });
 
-  it("renders saved evaluations, supports exercise filtering and pagination", async () => {
-    vi.mocked(getExercises).mockResolvedValue([exercise, exercisesBySlug.division]);
-    vi.mocked(getEvaluationHistory)
-      .mockResolvedValueOnce(historyPage([historyItem], 25, 0))
-      .mockResolvedValueOnce(historyPage([historyItem], 25, 0))
-      .mockResolvedValueOnce(historyPage([{ ...historyItem, id: 16 }], 25, 20));
+  it("renders saved evaluations and supports kind, search, status and pagination", async () => {
+    vi.mocked(getUnifiedHistory).mockImplementation(async (filters) =>
+      historyPage([{ ...historyItem, id: filters.offset ? 16 : 15 }], 25, filters.offset ?? 0));
     const user = userEvent.setup();
     renderApp("/history");
 
     expect((await screen.findAllByText("Add Two Numbers")).length).toBeGreaterThan(0);
     expect(screen.getByText("Addition Test Suite")).toBeInTheDocument();
-    expect(screen.getByText("Completed")).toBeInTheDocument();
+    const table = within(screen.getByRole("table"));
+    expect(table.getByText("Completed")).toBeInTheDocument();
     expect(screen.getByText("3 passed")).toBeInTheDocument();
     expect(screen.getByText("1 failed")).toBeInTheDocument();
-    expect(screen.getByText("4 recorded")).toBeInTheDocument();
+    expect(table.getByText(/4 recorded/)).toBeInTheDocument();
     expect(screen.getByText("75.0%")).toBeInTheDocument();
     const submittedAt = document.querySelector(".history-table time");
     expect(submittedAt).toHaveAttribute("datetime", historyItem.created_at);
     expect(submittedAt?.textContent?.trim()).not.toBe("");
-    expect(screen.getByRole("link", { name: /View report for Add Two Numbers/ })).toHaveAttribute("href", "/history/15");
+    expect(screen.getByRole("link", { name: /View official report for Add Two Numbers/ })).toHaveAttribute("href", "/history/15");
     expect(screen.getByRole("table")).toBeInTheDocument();
     expect(screen.getByRole("table").parentElement).toHaveClass("history-table-wrap");
 
-    await user.selectOptions(screen.getByRole("combobox", { name: "Filter by exercise" }), "addition");
-    await waitFor(() => expect(getEvaluationHistory).toHaveBeenLastCalledWith(20, 0, "addition"));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Evaluation type" }), "official");
+    await waitFor(() => expect(getUnifiedHistory).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "official", offset: 0 })));
+    await user.type(screen.getByRole("searchbox", { name: "Search by name" }), "Add");
+    await waitFor(() => expect(getUnifiedHistory).toHaveBeenLastCalledWith(expect.objectContaining({ search: "Add" })));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "completed");
+    await waitFor(() => expect(getUnifiedHistory).toHaveBeenLastCalledWith(expect.objectContaining({ status: "completed" })));
     await user.click(screen.getByRole("button", { name: /Next/ }));
-    await waitFor(() => expect(getEvaluationHistory).toHaveBeenLastCalledWith(20, 20, "addition"));
+    await waitFor(() => expect(getUnifiedHistory).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "official", offset: 20 })));
     expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
   });
 
   it("shows history loading, empty, and API error states", async () => {
-    let resolveHistory!: (page: EvaluationHistoryPage) => void;
-    vi.mocked(getEvaluationHistory).mockImplementation(() => new Promise((resolve) => {
+    let resolveHistory!: (page: UnifiedHistoryPage) => void;
+    vi.mocked(getUnifiedHistory).mockImplementation(() => new Promise((resolve) => {
       resolveHistory = resolve;
     }));
     renderApp("/history");
@@ -728,30 +807,45 @@ describe("frontend foundation", () => {
     expect(screen.queryByText(/Completed evaluation attempts/)).not.toBeInTheDocument();
 
     cleanup();
-    vi.mocked(getEvaluationHistory).mockRejectedValue(new ApiError("History service unavailable", 503));
+    vi.mocked(getUnifiedHistory).mockRejectedValue(new ApiError("History service unavailable", 503));
     renderApp("/history");
     expect(await screen.findByText("History unavailable")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("History service unavailable");
   });
 
-  it("keeps saved history visible when optional exercise filter data fails", async () => {
-    vi.mocked(getExercises).mockRejectedValue(new Error("Catalog offline"));
-    vi.mocked(getEvaluationHistory).mockResolvedValue(historyPage([historyItem]));
+  it("shows a clear empty state for unmatched history filters", async () => {
+    vi.mocked(getUnifiedHistory).mockResolvedValue(historyPage());
+    const user = userEvent.setup();
     renderApp("/history");
-    expect(await screen.findByText("Addition Test Suite")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("filtering is disabled");
-    expect(screen.getByRole("combobox", { name: "Filter by exercise" })).toBeDisabled();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Evaluation type" }), "custom");
+    expect(await screen.findByText("No matching evaluations")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Clear filters" })[0]);
+    expect(screen.getByRole("combobox", { name: "Evaluation type" })).toHaveValue("all");
+  });
+
+  it("applies UTC date and sort filters and rejects reversed ranges", async () => {
+    const user = userEvent.setup();
+    renderApp("/history");
+    await screen.findByText("No evaluations yet");
+    fireEvent.change(screen.getByLabelText("From (UTC)"), { target: { value: "2026-01-02" } });
+    fireEvent.change(screen.getByLabelText("Through (UTC)"), { target: { value: "2026-01-01" } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("start date must be on or before");
+    fireEvent.change(screen.getByLabelText("Through (UTC)"), { target: { value: "2026-01-03" } });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Sort" }), "oldest");
+    await waitFor(() => expect(getUnifiedHistory).toHaveBeenLastCalledWith(expect.objectContaining({
+      start_date: "2026-01-02", end_date: "2026-01-03", sort: "oldest", offset: 0,
+    })));
   });
 
   it("opens an evaluation report from history and handles an unknown ID", async () => {
-    vi.mocked(getEvaluationHistory).mockResolvedValue(historyPage([historyItem]));
+    vi.mocked(getUnifiedHistory).mockResolvedValue(historyPage([historyItem]));
     vi.mocked(getEvaluation).mockResolvedValue(evaluationReport());
     vi.mocked(getExercise).mockResolvedValue(exercise);
     vi.mocked(getTestSuite).mockResolvedValue(suite);
     const user = userEvent.setup();
     renderApp("/history");
 
-    await user.click(await screen.findByRole("link", { name: /View report for Add Two Numbers/ }));
+    await user.click(await screen.findByRole("link", { name: /View official report for Add Two Numbers/ }));
     expect(await screen.findByRole("heading", { name: "Add Two Numbers" })).toBeInTheDocument();
     expect(screen.getByText("Some tests failed")).toBeInTheDocument();
     expect(document.querySelector(".evaluation-card .eyebrow")).toHaveTextContent("Evaluation report · #15");
@@ -810,22 +904,22 @@ describe("frontend foundation", () => {
     data.recent_evaluations = [{
       ...data.recent_evaluations[0],
       status: "timed_out",
-      cases_with_recorded_outcomes: 0,
+      total_tests: 0,
       passed_tests: 0,
       failed_tests: 0,
       error_tests: 0,
       success_rate: null,
     }];
-    vi.mocked(getDashboardAnalytics).mockResolvedValue(data);
+    vi.mocked(getUnifiedDashboard).mockResolvedValue(data);
     renderApp("/");
     expect(await screen.findByText("Whole evaluation timed out")).toBeInTheDocument();
     expect(screen.getAllByText("N/A").length).toBeGreaterThan(0);
-    expect(screen.getByText("0 cases with recorded outcomes")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Recent evaluations" })).getByText("0 cases with recorded outcomes")).toBeInTheDocument();
   });
 
   it("shows unavailable history rates as N/A", async () => {
     vi.mocked(getExercises).mockResolvedValue([exercise]);
-    vi.mocked(getEvaluationHistory).mockResolvedValue(historyPage([{
+    vi.mocked(getUnifiedHistory).mockResolvedValue(historyPage([{
       ...historyItem,
       status: "infrastructure_error",
       total_tests: 0,
@@ -849,7 +943,7 @@ describe("frontend foundation", () => {
   });
 
   it("labels running and interrupted evaluations without presenting them as outcomes", async () => {
-    vi.mocked(getEvaluationHistory).mockResolvedValue(historyPage([
+    vi.mocked(getUnifiedHistory).mockResolvedValue(historyPage([
       {
         ...historyItem,
         id: 17,
@@ -871,8 +965,8 @@ describe("frontend foundation", () => {
     ]));
     renderApp("/history");
     expect(await screen.findByText("Running")).toBeInTheDocument();
-    expect(screen.getByText("Interrupted")).toBeInTheDocument();
-    expect(screen.getAllByText("N/A")).toHaveLength(2);
+    expect(within(screen.getByRole("table")).getByText("Interrupted")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getAllByText("N/A")).toHaveLength(3);
 
     cleanup();
     render(
@@ -986,9 +1080,175 @@ describe("frontend foundation", () => {
   });
 
   it("shows a helpful API error state", async () => {
-    vi.mocked(getDashboardAnalytics).mockRejectedValue(new Error("Backend offline"));
+    vi.mocked(getUnifiedDashboard).mockRejectedValue(new Error("Backend offline"));
     renderApp();
     expect(await screen.findByText("Dashboard unavailable")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+  });
+
+  it("adds Custom Evaluator navigation and keeps custom execution unavailable", async () => {
+    renderApp("/custom-evaluator");
+    expect(await screen.findByRole("heading", { name: "Custom Evaluator" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Custom Evaluator/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByText("Execution integration pending")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /run evaluation|submit solution/i })).not.toBeInTheDocument();
+  });
+
+  it("uploads a UTF-8 Python file and replaces editor text with confirmation", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderApp("/custom-evaluator");
+    const file = fileWithText("greet.py", "def greet(name):\n    return name\n", "text/x-python");
+    await user.upload(screen.getByLabelText("Choose Python source file"), file);
+    expect(await screen.findByLabelText("Python solution editor")).toHaveValue("def greet(name):\n    return name\n");
+    expect(screen.getByText("greet.py")).toBeInTheDocument();
+    expect(window.confirm).toHaveBeenCalled();
+  });
+
+  it("inspects functions, shows parameter metadata and invalidates stale inspection on edits", async () => {
+    const user = userEvent.setup();
+    vi.mocked(inspectCustomSource).mockResolvedValue(customInspection());
+    renderApp("/custom-evaluator");
+    await user.click(screen.getByRole("button", { name: "Inspect functions" }));
+    expect(await screen.findByRole("combobox", { name: "Supported top-level functions" })).toHaveValue("multiply");
+    expect(screen.getAllByText("scale(value, *, factor=2)").length).toBeGreaterThan(0);
+    expect(screen.getByText("class method")).toBeInTheDocument();
+    expect(inspectCustomSource).toHaveBeenCalledWith({ source_code: "def multiply(a, b):\n    return a * b\n", original_filename: null });
+    await user.type(screen.getByLabelText("Python solution editor"), "\n# changed");
+    expect(screen.queryByRole("heading", { name: "Function selection" })).not.toBeInTheDocument();
+  });
+
+  it("distinguishes syntax errors from inspection complexity limits", async () => {
+    const user = userEvent.setup();
+    vi.mocked(inspectCustomSource)
+      .mockResolvedValueOnce(customInspection({ syntax_valid: false, functions: [], diagnostic: { code: "syntax_error", message: "invalid syntax", line: 2, column: 8, end_line: null, end_column: null } }))
+      .mockResolvedValueOnce(customInspection({ syntax_valid: null, functions: [], diagnostic: { code: "inspection_limit", message: "Source exceeds inspection complexity.", line: null, column: null, end_line: null, end_column: null } }));
+    renderApp("/custom-evaluator");
+    await user.click(screen.getByRole("button", { name: "Inspect functions" }));
+    expect(await screen.findByText(/invalid syntax \(line 2\)/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Inspect functions" }));
+    expect(await screen.findByText("Source exceeds inspection complexity.")).toBeInTheDocument();
+    expect(screen.getByText("Inspection incomplete")).toBeInTheDocument();
+  });
+
+  it("supports JSON test editing, duplication, ordering, and explicit null validation", async () => {
+    const user = userEvent.setup();
+    vi.mocked(inspectCustomSource).mockResolvedValue(customInspection());
+    vi.mocked(validateCustomTestSuite).mockImplementation(async (raw) => JSON.parse(raw) as CustomTestSuite);
+    renderApp("/custom-evaluator");
+    await user.clear(screen.getAllByLabelText("Expected output · JSON value")[0]);
+    await user.type(screen.getAllByLabelText("Expected output · JSON value")[0], "null");
+    await user.click(screen.getByRole("button", { name: "Duplicate Basic multiplication" }));
+    expect(screen.getAllByLabelText("Expected output · JSON value")).toHaveLength(3);
+    await user.click(screen.getByRole("button", { name: "Validate evaluation" }));
+    await waitFor(() => expect(validateCustomTestSuite).toHaveBeenCalled());
+    const [serialized] = vi.mocked(validateCustomTestSuite).mock.calls.at(-1)!;
+    const submitted = JSON.parse(serialized) as CustomTestSuite;
+    expect(submitted.test_cases[0].expected).toBeNull();
+    expect(submitted.test_cases[0].args).toEqual([3, 4]);
+    expect(submitted.test_cases[0].kwargs).toEqual({});
+    expect(screen.getByText(/Execution is still unavailable/)).toBeInTheDocument();
+  });
+
+  it("imports legacy suites with required metadata and preserves the current suite after a failed import", async () => {
+    const user = userEvent.setup();
+    vi.mocked(inspectCustomSource).mockResolvedValue(customInspection());
+    vi.mocked(validateCustomTestSuite).mockResolvedValue({
+      format: "python-code-evaluator.test-suite", version: 1, name: "Legacy import", function_name: "multiply", comparison: { mode: "exact" }, test_cases: [{ name: "Test case 1", args: [2, 3], kwargs: {}, expected: 6 }],
+    });
+    renderApp("/custom-evaluator");
+    await user.click(screen.getByRole("button", { name: "Inspect functions" }));
+    const legacy = fileWithText("legacy.json", '[{"input":[2,3],"expected":6}]', "application/json");
+    await user.upload(screen.getByLabelText("Choose JSON test suite file"), legacy);
+    await waitFor(() => expect(validateCustomTestSuite).toHaveBeenCalledWith('[{"input":[2,3],"expected":6}]', "My custom evaluation", "multiply"));
+    expect(await screen.findByDisplayValue("Legacy import")).toBeInTheDocument();
+    expect(screen.getByLabelText("Positional arguments · JSON array")).toHaveValue("[\n  2,\n  3\n]");
+
+    await user.clear(screen.getByLabelText("Evaluation name"));
+    await user.type(screen.getByLabelText("Evaluation name"), "Keep this suite");
+    vi.mocked(validateCustomTestSuite).mockRejectedValue(new ApiError("Duplicate object key in JSON.", 422, undefined, "invalid_test_suite"));
+    const invalid = fileWithText("invalid.json", '{"format":"bad","format":"duplicate"}', "application/json");
+    await user.upload(screen.getByLabelText("Choose JSON test suite file"), invalid);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Duplicate object key in JSON.");
+    expect(screen.getByDisplayValue("Keep this suite")).toBeInTheDocument();
+    expect(screen.getByLabelText("Positional arguments · JSON array")).toHaveValue("[\n  2,\n  3\n]");
+  });
+
+  it("asks for function metadata before sending a legacy suite to the backend", async () => {
+    const user = userEvent.setup();
+    renderApp("/custom-evaluator");
+    await user.upload(
+      screen.getByLabelText("Choose JSON test suite file"),
+      fileWithText("legacy.json", '[{"input":[1],"expected":1}]', "application/json"),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Inspect the Python source and select a function");
+    expect(validateCustomTestSuite).not.toHaveBeenCalled();
+  });
+
+  it("imports versioned suites without losing tolerance or explicit null data", async () => {
+    const user = userEvent.setup();
+    const versioned: CustomTestSuite = {
+      format: "python-code-evaluator.test-suite",
+      version: 1,
+      name: "Nullable suite",
+      function_name: "multiply",
+      comparison: { mode: "tolerance", tolerance: 0 },
+      test_cases: [{ name: "Explicit null", args: [], kwargs: { label: "سلام" }, expected: null }],
+    };
+    vi.mocked(validateCustomTestSuite).mockResolvedValue(versioned);
+    renderApp("/custom-evaluator");
+    await user.upload(
+      screen.getByLabelText("Choose JSON test suite file"),
+      fileWithText("nullable.json", JSON.stringify(versioned), "application/json"),
+    );
+    expect(await screen.findByDisplayValue("Nullable suite")).toBeInTheDocument();
+    expect(screen.getByLabelText("Comparison")).toHaveValue("tolerance");
+    expect(screen.getByLabelText(/Numeric tolerance/)).toHaveValue(0);
+    expect(screen.getByLabelText("Positional arguments · JSON array")).toHaveValue("[]");
+    expect(screen.getByLabelText("Keyword arguments · JSON object")).toHaveValue('{\n  "label": "سلام"\n}');
+    expect(screen.getByLabelText("Expected output · JSON value")).toHaveValue("null");
+    expect(screen.getByRole("button", { name: "Export validated suite" })).toBeEnabled();
+    expect(validateCustomTestSuite).toHaveBeenCalledWith(JSON.stringify(versioned), undefined, undefined);
+  });
+
+  it("accepts zero numeric tolerance and rejects a missing tolerance before API validation", async () => {
+    const user = userEvent.setup();
+    vi.mocked(inspectCustomSource).mockResolvedValue(customInspection());
+    renderApp("/custom-evaluator");
+    await user.selectOptions(screen.getByLabelText("Comparison"), "tolerance");
+    await user.clear(screen.getByLabelText(/Numeric tolerance/));
+    await user.click(screen.getByRole("button", { name: "Validate evaluation" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tolerance must be a finite, non-negative number.");
+    expect(inspectCustomSource).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText(/Numeric tolerance/), "0");
+    await user.click(screen.getByRole("button", { name: "Validate evaluation" }));
+    await waitFor(() => expect(validateCustomTestSuite).toHaveBeenCalled());
+    const [serialized] = vi.mocked(validateCustomTestSuite).mock.calls.at(-1)!;
+    expect((JSON.parse(serialized) as CustomTestSuite).comparison).toEqual({ mode: "tolerance", tolerance: 0 });
+  });
+
+  it("loads real custom reports and distinguishes returned null from unavailable output", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getCustomEvaluation).mockResolvedValue(customReport());
+    renderApp("/custom-evaluator");
+    await user.type(screen.getByLabelText("Evaluation ID"), "8");
+    await user.click(screen.getByRole("button", { name: "Load report" }));
+    expect(await screen.findByRole("region", { name: "Custom evaluation report" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Saved custom run" })).toBeInTheDocument();
+    expect(screen.getByText("50.0%")).toBeInTheDocument();
+    expect(screen.getAllByText("null", { selector: "pre" })).toHaveLength(2);
+    expect(screen.getByText("Unavailable — the case did not return a value.")).toBeInTheDocument();
+    expect(getCustomEvaluation).toHaveBeenCalledWith(8);
+  });
+
+  it("shows report lookup API failures without inventing report data", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getCustomEvaluation).mockRejectedValue(new ApiError("Custom evaluation not found.", 404, undefined, "custom_evaluation_not_found"));
+    renderApp("/custom-evaluator");
+    await user.type(screen.getByLabelText("Evaluation ID"), "999");
+    await user.click(screen.getByRole("button", { name: "Load report" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Custom evaluation not found.");
+    expect(screen.queryByRole("region", { name: "Custom evaluation report" })).not.toBeInTheDocument();
   });
 });

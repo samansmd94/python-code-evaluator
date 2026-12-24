@@ -1,31 +1,186 @@
 """Read-only endpoints for exercises, suites, and official test cases."""
 
+from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from .database import get_db
 from .models import Exercise, TestCase, TestSuite
 from .schemas import (
+    CustomEvaluationRead,
+    CustomAPIErrorDetail,
+    CustomAPIErrorResponse,
+    CustomTestSuiteDocument,
     DashboardAnalyticsRead,
     EvaluationRead,
     EvaluationPageRead,
     ExerciseRead,
+    SourceInspectionRead,
+    SourceInspectionRequest,
     SubmissionCreate,
     TestCaseRead,
     TestSuiteRead,
 )
 from .services.analytics_service import DashboardAnalyticsService
+from .services.custom_evaluation_service import (
+    CustomEvaluationNotFoundError,
+    CustomEvaluationService,
+)
+from .services.custom_validation_service import (
+    CustomSourceTooLargeError,
+    CustomValidationError,
+    ImportedSuiteTooLargeError,
+    inspect_source,
+    validate_suite_document,
+)
 from .services.evaluation_service import (
     EvaluationService,
     ExerciseNotFoundError,
     ExecutionUnavailableError,
     SuiteNotFoundError,
 )
+from .schemas import RunStatus
+from .services.unified_evaluation_service import get_unified_dashboard, get_unified_history
+from .unified_schemas import HistorySort, KindFilter, UnifiedDashboardRead, UnifiedHistoryRead
 
 router = APIRouter(prefix="/api")
+
+
+@router.get("/evaluation-history", response_model=UnifiedHistoryRead)
+def unified_history(
+    request: Request,
+    session: Session = Depends(get_db),
+    kind: KindFilter = "all",
+    search: str | None = Query(default=None, max_length=150),
+    statuses: list[RunStatus] | None = Query(default=None, alias="status"),
+    start_date: date | None = None,
+    end_date: date | None = None,
+    sort: HistorySort = "newest",
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> UnifiedHistoryRead:
+    """List official and custom evaluations without exposing their snapshots."""
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(status_code=422, detail="start_date must be on or before end_date")
+    return get_unified_history(session, kind=kind, search=search, statuses=statuses,
+                               start_date=start_date, end_date=end_date, sort=sort, limit=limit, offset=offset,
+                               include_custom=request.app.state.custom_schema_available)
+
+
+@router.get("/analytics/unified-dashboard", response_model=UnifiedDashboardRead)
+def unified_dashboard(
+    request: Request,
+    session: Session = Depends(get_db),
+    date_range: str = Query(default="7d", alias="range", pattern="^(7d|30d)$"),
+    kind: KindFilter = "all",
+) -> UnifiedDashboardRead:
+    """Return UTC calendar metrics for the selected evaluation kinds."""
+    return get_unified_dashboard(session, date_range, kind, include_custom=request.app.state.custom_schema_available)
+
+
+@router.post(
+    "/custom-evaluations/inspect",
+    response_model=SourceInspectionRead,
+    responses={
+        413: {"model": CustomAPIErrorResponse},
+        422: {"model": CustomAPIErrorResponse},
+    },
+)
+def inspect_custom_source(payload: SourceInspectionRequest) -> SourceInspectionRead:
+    """Statically inspect source without importing or executing it."""
+    try:
+        return inspect_source(payload.source_code, payload.original_filename)
+    except CustomSourceTooLargeError as error:
+        raise HTTPException(
+            status_code=413,
+            detail=CustomAPIErrorDetail(
+                code="source_too_large", message=str(error)
+            ).model_dump(exclude_none=True),
+        ) from error
+    except CustomValidationError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=CustomAPIErrorDetail(
+                code="invalid_source", message=str(error)
+            ).model_dump(exclude_none=True),
+        ) from error
+
+
+@router.post(
+    "/custom-evaluations/test-suites/validate",
+    response_model=CustomTestSuiteDocument,
+    responses={
+        413: {"model": CustomAPIErrorResponse},
+        422: {"model": CustomAPIErrorResponse},
+    },
+)
+async def validate_custom_test_suite(
+    request: Request,
+    suite_name: str | None = Query(default=None, min_length=1, max_length=150),
+    function_name: str | None = Query(default=None, min_length=1, max_length=100),
+) -> CustomTestSuiteDocument:
+    """Validate versioned or legacy JSON; never saves or executes the suite."""
+    raw = await request.body()
+    try:
+        return validate_suite_document(
+            raw,
+            legacy_name=suite_name,
+            legacy_function_name=function_name,
+        )
+    except ImportedSuiteTooLargeError as error:
+        raise HTTPException(
+            status_code=413,
+            detail=CustomAPIErrorDetail(
+                code="test_suite_too_large", message=str(error)
+            ).model_dump(exclude_none=True),
+        ) from error
+    except CustomValidationError as error:
+        message = str(error)
+        raise HTTPException(
+            status_code=422,
+            detail=CustomAPIErrorDetail(
+                code="invalid_test_suite", message=message
+            ).model_dump(exclude_none=True),
+        ) from error
+
+
+@router.get(
+    "/custom-evaluations/{custom_evaluation_id}",
+    response_model=CustomEvaluationRead,
+    responses={
+        404: {"model": CustomAPIErrorResponse},
+        422: {"model": CustomAPIErrorResponse},
+        503: {"model": CustomAPIErrorResponse},
+    },
+)
+def get_custom_evaluation_report(
+    request: Request,
+    custom_evaluation_id: int = Path(ge=1),
+    session: Session = Depends(get_db),
+) -> CustomEvaluationRead:
+    """Retrieve one saved custom report without changing its lifecycle state."""
+    if not request.app.state.custom_schema_available:
+        raise HTTPException(
+            status_code=503,
+            detail=CustomAPIErrorDetail(
+                code="custom_schema_unavailable",
+                message="Custom evaluation storage is unavailable.",
+            ).model_dump(exclude_none=True),
+        )
+    service: CustomEvaluationService = request.app.state.custom_evaluation_service
+    try:
+        return service.get_report(session, custom_evaluation_id)
+    except CustomEvaluationNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail=CustomAPIErrorDetail(
+                code="custom_evaluation_not_found",
+                message="Custom evaluation not found.",
+            ).model_dump(exclude_none=True),
+        )
 
 
 @router.get("/analytics/dashboard", response_model=DashboardAnalyticsRead)

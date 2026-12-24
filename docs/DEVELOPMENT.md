@@ -1,6 +1,6 @@
 # Development guide
 
-These commands and notes are checked against the v3.0.1 maintenance release candidate. The release has not been published. Python 3.14.7, Node.js 24.22.3, and pnpm 11.25.0 are the tested development versions recorded in `.python-version`, `.nvmrc`, and `frontend/package.json`. These pins describe the tested environment; they do not claim a broader compatibility range.
+Python 3.14.7, Node.js 24.22.3, and pnpm 11.25.0 are the tested development versions recorded in `.python-version`, `.nvmrc`, and `frontend/package.json`. These pins describe the tested environment. Custom execution remains unavailable; see [release readiness](RELEASE_READINESS.md).
 
 ## Setup
 
@@ -38,18 +38,33 @@ docker build -f backend/execution_image/Dockerfile \
   -t python-code-evaluator-execution:3.14.7-v2 backend/execution_image
 ```
 
-Start the backend from the root (after migration):
-
-```bash
-uvicorn backend.app.main:app --reload
-```
-
-In a second terminal:
+After migration and frontend dependency installation, start both servers from
+the repository root
 
 ```bash
 cd frontend
 pnpm install --frozen-lockfile
-pnpm dev
+cd ..
+./start.sh
+```
+
+The launcher checks the pinned versions and uses the existing virtual
+environment. It can find Homebrew Node.js and the Codex pnpm fallback when
+available. It never installs dependencies or applies migrations. It checks ports
+8000 and 5173 before starting and stops its own processes on Ctrl+C or startup
+failure. Use `./start.sh --open` to open the browser after readiness checks.
+
+For troubleshooting, start the backend from the root in one terminal
+
+```bash
+.venv/bin/python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+In a second terminal, from the root
+
+```bash
+cd frontend
+pnpm dev --host 127.0.0.1 --port 5173 --strictPort
 ```
 
 The Vite config proxies `/api` and `/health` to `http://127.0.0.1:8000`. The app is served at `http://localhost:5173`; FastAPI's OpenAPI UI is at `http://127.0.0.1:8000/docs`.
@@ -93,6 +108,30 @@ python -m evaluator run --function greet --tests test_cases/greeting.json
 Its demo cases are under `test_cases/`. The web application seeds official suites from `backend/test_cases/official/`; these are intentionally separate data sets.
 
 ## Schema changes
+
+Before upgrading an existing database, stop the application and back up the
+selected database using SQLite's backup API. For the default database, run from
+the repository root and choose a new backup filename
+
+```bash
+.venv/bin/python - <<'PY'
+import sqlite3
+from pathlib import Path
+source = Path("backend/data/evaluator.sqlite3").resolve()
+backup = source.with_name("evaluator-backup.sqlite3")
+with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True) as src:
+    with backup.open("xb"):
+        pass
+    with sqlite3.connect(backup) as dst:
+        src.backup(dst)
+        assert dst.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert not dst.execute("PRAGMA foreign_key_check").fetchall()
+PY
+```
+
+Adjust the source and backup paths if `DATABASE_URL` selects another database.
+Review the backup before running an upgrade. Migration 0006 adds custom tables;
+its downgrade removes custom evaluation history.
 
 Alembic config is `backend/alembic.ini`, and current migrations are under `backend/migrations/versions/`. Apply changes with:
 

@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/samansmd94/python-code-evaluator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/samansmd94/python-code-evaluator/actions/workflows/ci.yml?query=branch%3Amain)
 
-Python Code Evaluator v3.0.1 is a maintenance release candidate for the completed local, single-user platform for practicing Python exercises and reviewing structured test results. It combines the trusted-function CLI with a browser-based exercise catalog, Docker-based submitted-code evaluation, saved reports, and database-backed analytics.
+Python Code Evaluator is a local, single-user platform for practicing Python exercises and reviewing structured test results. It combines a trusted-function CLI with a browser-based exercise catalog, Docker-based official evaluation, saved reports, and database-backed analytics. The Custom Evaluator adds source and test-suite preparation.
 
-> **Release status:** v3.0.1 is being prepared and has not been published. The existing v3.0.0 source tag is preserved; formal GitHub Release status could not be verified in this environment.
+> **Release status:** v4.0.0 is proposed. Custom execution is unavailable pending independent security review and verified execution compatibility. The existing application version remains 3.0.1.
 
 ![Python Code Evaluator dashboard showing database-backed evaluation totals, activity trends, and exercise performance](docs/screenshots/01-dashboard.png)
 
@@ -17,6 +17,8 @@ Python Code Evaluator v3.0.1 is a maintenance release candidate for the complete
 - Execute submitted code through a fixed Docker configuration; the API never falls back to running it in-process.
 - Review per-case outcomes, run-level status, and saved evaluation reports.
 - Browse and filter evaluation history, then reopen a report.
+- Prepare custom source and positional/keyword test cases, inspect functions statically, and validate or export versioned JSON suites. Legacy positional JSON imports are also supported.
+- Browse official and custom reports in unified history and compare their recorded outcomes on the dashboard.
 - View real database-backed activity, exercise breakdown, and recent evaluations.
 - Recover expired running evaluations as interrupted without rerunning submitted code.
 - Use a responsive React interface with documented accessibility improvements.
@@ -46,10 +48,11 @@ flowchart LR
     Reports[Evaluation reports]
     Views[History and dashboard analytics]
 
-    Browser -->|catalog, submission, history, analytics requests| API
+    Browser -->|catalog, validation, history, analytics requests| API
     API --> Catalog
     Catalog --> DB
     API --> Service
+    API -->|custom validation and saved reports| DB
     Service -->|trusted suite inputs and source| Runner
     Runner --> Worker
     Worker -->|per-case actual results| Runner
@@ -109,18 +112,33 @@ The tag is the one configured by the backend. The Dockerfile pins its Python 3.1
 
 ### Start the backend and frontend
 
-In one terminal, from the repository root with the virtual environment active:
-
-```bash
-uvicorn backend.app.main:app --reload
-```
-
-In a second terminal:
+After installing the frontend dependencies, start both development servers from
+the repository root.
 
 ```bash
 cd frontend
 pnpm install --frozen-lockfile
-pnpm dev
+cd ..
+./start.sh
+```
+
+The launcher uses `.venv/bin/python`, checks the pinned Node.js and pnpm
+versions, and starts both servers with reload enabled. It does not install
+dependencies or run migrations. Press Ctrl+C to stop both servers. Use
+`./start.sh --open` to open the app in your browser after startup.
+
+For troubleshooting, run the servers separately. From the repository root in
+one terminal
+
+```bash
+.venv/bin/python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+In a second terminal, from the repository root
+
+```bash
+cd frontend
+pnpm dev --host 127.0.0.1 --port 5173 --strictPort
 ```
 
 Open <http://localhost:5173>. The API and interactive OpenAPI documentation are at <http://127.0.0.1:8000> and <http://127.0.0.1:8000/docs>.
@@ -136,7 +154,26 @@ The Vite development server proxies `/api` and `/health` to port 8000. The defau
 5. Return to **Evaluation History** to filter and reopen saved evaluations.
 6. Open **Dashboard** to see metrics calculated from stored evaluation records.
 
-Submission is synchronous. A response may be `503` if Docker or the configured image is unavailable; the application does not use unsafe in-process execution as a fallback.
+Official submission is synchronous. A response may be `503` if Docker or the configured image is unavailable. The Custom Evaluator supports validation and import/export, and can display saved custom reports. Its execution action is unavailable. Static inspection does not establish that code is safe or executable.
+
+## Custom test suites
+
+The editor accepts versioned JSON such as
+
+```json
+{
+  "format": "python-code-evaluator.test-suite",
+  "version": 1,
+  "name": "Arithmetic",
+  "function_name": "add",
+  "comparison": { "mode": "exact" },
+  "test_cases": [
+    { "name": "positive", "args": [2, 3], "kwargs": {}, "expected": 5 }
+  ]
+}
+```
+
+Legacy imports contain a list of `{"input": [...], "expected": ...}` cases and require a suite name and function name. Numeric tolerance requires a finite nonnegative value. See [validation details](docs/PHASE_2C_VALIDATION_DESIGN.md).
 
 ## API overview
 
@@ -154,6 +191,11 @@ All application API routes use the `/api` prefix. The catalog has read-only endp
 | `GET` | `/api/evaluations` | Paginated summary history; optional `exercise_slug`. |
 | `GET` | `/api/evaluations/{evaluation_id}` | Read a saved detailed report. |
 | `GET` | `/api/analytics/dashboard?range=7d` | Read database-backed dashboard metrics (`7d` or `30d`). |
+| `POST` | `/api/custom-evaluations/inspect` | Inspect source without executing it. |
+| `POST` | `/api/custom-evaluations/test-suites/validate` | Validate a raw JSON suite. |
+| `GET` | `/api/custom-evaluations/{custom_evaluation_id}` | Read a saved custom report. |
+| `GET` | `/api/evaluation-history` | Filter and page unified history. |
+| `GET` | `/api/analytics/unified-dashboard` | Read unified metrics by range and kind. |
 
 The submission body takes `test_suite_slug` and `source_code`. It does not accept a function name, expected values, Docker settings, or custom cases. See the API docs at `/docs` for schemas and response details.
 
@@ -243,13 +285,16 @@ For screenshot capture details and portfolio descriptions, see [Portfolio presen
 - **v1.0.0:** the original trusted local-function evaluator and pytest-based project, recorded by the `v1.0.0` tag.
 - **v2.0.0:** the trusted evaluator's registry-based CLI, stronger JSON validation, comparison options, reporting, and documentation, recorded by the `v2.0.0` tag.
 - **v3.0.0:** introduced the full-stack platform with the FastAPI catalog, Docker-isolated submissions, durable reports and recovery, evaluation history, dashboard analytics, and React/TypeScript frontend.
-- **v3.0.1 (unreleased):** maintenance update with continuous integration, pinned development tooling and Python constraints, and refreshed setup documentation; no application functionality changes.
+- **v3.0.1:** maintenance update with continuous integration and pinned development tooling.
+- **v4.0.0 (proposed):** custom preparation, durable custom records, unified history and analytics, and the development launcher. Custom execution remains pending.
 
 See [CHANGELOG.md](CHANGELOG.md) for the feature summary and [Development](docs/DEVELOPMENT.md) for contributor commands. Accessibility notes are in [frontend/ACCESSIBILITY.md](frontend/ACCESSIBILITY.md).
 
 ## Documentation
 
 - [Professional Project Case Study](docs/CASE_STUDY.md) — Project objectives, architecture, technical challenges, development approach, and results.
+- [Unified analytics](docs/MILESTONE_3_UNIFIED_ANALYTICS.md) — Metric definitions and history filters.
+- [Release readiness](docs/RELEASE_READINESS.md) — Proposed release notes, verification scope, and remaining security work.
 
 ## License
 
