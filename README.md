@@ -234,15 +234,23 @@ pnpm test
 pnpm build
 ```
 
-The final local verification baseline completed with **130 Python tests passed**, including **10 real Docker integration tests**, and **42 frontend tests passed** (172 total; zero failures and zero skips). TypeScript validation, the production frontend build, migration 0005 inspection, the legacy CLI smoke test, and 20 manual browser checks also passed. These are historical local results, not a guarantee for other machines or future changes. A non-blocking Starlette/httpx deprecation warning was reported.
+The latest reported local development verification completed with **290 ordinary Python tests passed**, **10 official Docker integration tests passed**, **1 custom Docker compatibility test passed covering nine cases**, and **58 frontend tests passed** (**359 total**). The 11 opt-in Docker tests were skipped during the ordinary Python run and executed separately.
+
+TypeScript validation, the production frontend build, database integrity checks at migration 0006, legacy CLI smoke tests, and launcher verification also passed. A non-blocking Starlette/httpx deprecation warning remains. These are historical local verification results, not a guarantee for future changes or other environments. Custom runtime compatibility has been verified with trusted fixtures, but application integration remains pending.
 
 GitHub Actions runs the legacy/backend Python suite, real Docker integration tests, and frontend tests, TypeScript validation, and production build on pushes and pull requests to `main`, as well as manual dispatch. View current results from the [CI workflow](https://github.com/samansmd94/python-code-evaluator/actions/workflows/ci.yml). The Docker job fails if the daemon is unavailable or the opt-in integration tests are skipped. The Python `requirements.lock` constraints and frontend frozen lockfile hold dependency versions to the checked development environment. The baseline above is historical local verification; the badge reports hosted workflow status.
 
 ## Security and limits
 
-Submitted code is untrusted. It runs only through the configured disposable Docker execution path, with fixed image and options, disabled network access, a non-root user, a read-only root filesystem, bounded temporary storage, CPU/memory/process/file/output/time limits, and cleanup checks. Expected values remain in the backend comparison path rather than being sent to the submitted function. These controls reduce risk; they do not make Docker an absolute security boundary.
+Python Code Evaluator is designed for local, single-user practice with trusted, owner-authored Python code.
 
-This is a local, single-user learning and portfolio project. Authentication, multi-user authorization, and public deployment controls are not implemented. It is not production-grade hostile-code isolation and should not be exposed as a public code-running service. Review [Security](docs/SECURITY.md) before enabling submissions. The legacy CLI runs trusted registered functions in-process and has a different security model.
+Official evaluations use disposable Docker containers with disabled network access, a non-root user, a read-only root filesystem, bounded temporary storage, resource limits, execution deadlines, and cleanup controls. Expected values remain in the backend comparison path.
+
+These safeguards reduce runtime risks but do not make Docker an absolute security boundary. Custom execution integration remains pending.
+
+Authentication, multi-user authorization, and public deployment controls are outside the current scope. Do not expose this application as a public code-running service.
+
+See [Security](docs/SECURITY.md) for the complete operating model and limitations. The legacy CLI runs trusted registered functions in-process and has a different security model.
 
 ## Application Showcase
 
@@ -268,7 +276,13 @@ This is a local, single-user learning and portfolio project. Authentication, mul
 
 ![Evaluation history page showing real saved runs, timestamps, statuses, outcome counts, and report links](docs/screenshots/05-evaluation-history.png)
 
-*Filter and reopen previous evaluations, including attempts with unavailable results.*
+*Search, filter, sort, and reopen saved evaluations using the unified history interface, including attempts with unavailable results.*
+
+### Custom Evaluator
+
+![Custom Python workspace with source upload and Monaco editor](docs/screenshots/07-custom-evaluator.png)
+
+*Prepare Python functions, inspect function signatures, configure custom JSON test cases, and select comparison settings. Custom execution integration remains pending.*
 
 ### Mobile dashboard
 
@@ -276,7 +290,7 @@ This is a local, single-user learning and portfolio project. Authentication, mul
   <img src="docs/screenshots/06-mobile-dashboard.png" alt="Responsive mobile dashboard with evaluation summary cards and activity chart" width="320">
 </p>
 
-*The dashboard adapts to a narrow mobile viewport while keeping its real metrics and activity chart available.*
+*The responsive dashboard adapts to mobile screens while preserving evaluation statistics, filters, and activity charts.*
 
 For screenshot capture details and portfolio descriptions, see [Portfolio presentation notes](docs/PORTFOLIO.md).
 
